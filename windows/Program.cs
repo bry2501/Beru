@@ -67,11 +67,10 @@ class Window : Form
 {
     const string Origin = "https://typewriter.example/";
     const string Filter = "Word document (*.docx)|*.docx|Plain text (*.txt)|*.txt";
-    readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+    readonly WebView2 view = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly string placement = Path.Combine(Program.Folder, "window.txt");
-    static readonly string Try = Environment.GetEnvironmentVariable("TW_TRY") ?? "";
-    bool ready, quitting;
+    bool ready, quitting, minimised;
     FormWindowState before;
 
     public Window()
@@ -98,16 +97,16 @@ class Window : Form
             }
         };
         FormClosing += OnClosing;
-        var t = Try;
-        if (t.Contains("hide")) Resize += (o, e) => { var show = WindowState != FormWindowState.Minimized; if (view.Visible != show) view.Visible = show; };
-        if (t.Contains("keep"))
+        // WebView2 stays blank after minimising unless its size changes on the way back, so it is placed by hand:
+        // never shrunk to nothing, and moved by a pixel when the window returns.
+        Layout += (sender, args) => { if (WindowState != FormWindowState.Minimized) view.Bounds = ClientRectangle; };
+        Resize += (sender, args) =>
         {
-            view.Dock = DockStyle.None;
-            Action fit = () => { if (WindowState != FormWindowState.Minimized && ClientSize.Width > 0) view.Bounds = ClientRectangle; };
-            Layout += (o, e) => fit();
-        }
-        if (t.Contains("nudge")) Resize += (o, e) => { if (ready && WindowState != FormWindowState.Minimized) BeginInvoke(new Action(() => { var d = view.Dock; view.Dock = DockStyle.None; view.Width -= 1; view.Width += 1; view.Dock = d; })); };
-        if (t.Contains("focus")) Activated += (o, e) => { if (ready) view.Focus(); };
+            var returned = minimised && WindowState != FormWindowState.Minimized;
+            minimised = WindowState == FormWindowState.Minimized;
+            if (returned) BeginInvoke(new Action(() => { view.Width -= 1; view.Width += 1; }));
+        };
+        Activated += (sender, args) => { if (ready) view.Focus(); };   // ready to type after switching back
     }
 
     async System.Threading.Tasks.Task Start()
@@ -116,7 +115,7 @@ class Window : Form
         Directory.CreateDirectory(app);
         foreach (var name in new[] { "index.html", "WebView2Loader.dll" }) File.WriteAllBytes(Path.Combine(app, name), Program.Resource(name));
         CoreWebView2Environment.SetLoaderDllFolderPath(app);
-        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Folder, "data"), new CoreWebView2EnvironmentOptions(Try.Contains("occl") ? "--disable-features=CalculateNativeWinOcclusion" : Try.Contains("nogpu") ? "--disable-gpu" : null)));
+        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Folder, "data")));
 
         var core = view.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;

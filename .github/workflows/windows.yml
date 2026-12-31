@@ -1,18 +1,30 @@
 name: Windows app
-on: { push: { paths: ['windows/**'] } }
-permissions: { contents: read }
+on:
+  push:
+    paths: [typewriter.html, 'windows/**', .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix: { try: [none, focus, occl, occl-focus, keep, keep-nudge, hide, nogpu] }
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build windows -c Release -nologo
-      - shell: pwsh
-        env: { TW_TRY: '${{ matrix.try }}' }
+      - name: Try the app
+        shell: pwsh
         run: |
-          mkdir shots | Out-Null
-          node windows/test/try.mjs windows/bin/Release/net48/Typewriter.exe shots
+          mkdir dist, shots, test | Out-Null
+          copy windows/bin/Release/net48/Typewriter.exe dist
+          copy windows/test/test.mjs test
+          cd test
+          node test.mjs ../dist/Typewriter.exe ../shots
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Typewriter
+          path: |
+            dist
+            shots/*.png
