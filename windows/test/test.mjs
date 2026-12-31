@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const [exe, out] = process.argv.slice(2).map(p => path.resolve(p));
 const sleep = ms => new Promise(done => setTimeout(done, ms));
-const powershell = script => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
+const powershell = script => execFileSync('powershell', ['-NoProfile', '-EncodedCommand', Buffer.from("$ProgressPreference='SilentlyContinue'; " + script, 'utf16le').toString('base64')], { encoding: 'utf8' }).trim();
 // Saves the screen, and prints a small copy into the log.
 function picture(name) {
   const small = powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, name)}'); $s=New-Object Drawing.Bitmap $i,900,([int](900*$b.Height/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`);
@@ -19,13 +19,16 @@ async function until(what, check) {
 }
 let app, closed;
 const keys = (...all) => powershell(`Add-Type -AssemblyName System.Windows.Forms; [void](New-Object -ComObject WScript.Shell).AppActivate(${app.pid}); Start-Sleep -Milliseconds 200; ${all.map(k => `[Windows.Forms.SendKeys]::SendWait('${k}')`).join('; Start-Sleep -Milliseconds 150; ')}`);
+// SendKeys lets go of Ctrl before the page sees it, so hold it for as long as a hand would.
+const ctrl = letter => powershell(`Add-Type -Name Keys -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'; foreach ($k in @(17,0),@(${letter.charCodeAt(0)},0),@(${letter.charCodeAt(0)},2),@(17,2)) { [Test.Keys]::keybd_event($k[0], 0, $k[1], [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }`);
 async function start() { app = spawn(exe); closed = new Promise(done => app.on('exit', done)); await sleep(6000); }
 async function close() { execFileSync('taskkill', ['/PID', String(app.pid)]); assert(await Promise.race([closed.then(() => true), sleep(10000)]), 'closes'); }
 const step = text => console.log('ok  ' + text);
 
 const file = path.join(out, 'My story.docx'), text = () => readFileSync(file, 'utf8');
 await start();
-keys('Typed on Windows. ', 'I did not recieve it. ', '^s');
+keys('Typed on Windows. ', 'I did not recieve it. ');
+ctrl('S');
 await sleep(2500);
 picture('dialog.png');
 keys(file, '{ENTER}');
