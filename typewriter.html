@@ -41,9 +41,6 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
   font-family: "Typewriter Worn", "Courier Prime", monospace; font-size: var(--size); line-height: var(--line); color: var(--ink); caret-color: var(--ink);
   white-space: pre-wrap; overflow-wrap: break-word; tab-size: 5;
 }
-/* Fresh ink: a wet copy of the letter just struck, drying away */
-.strike { position: absolute; pointer-events: none; font: var(--size)/var(--line) "Typewriter Worn", monospace; color: #050200; text-shadow: 0 0 2px #050200, 0 0 4px #14080399; animation: dry 1.1s ease-out forwards; }
-@keyframes dry { 0% { opacity: 1; transform: scale(1.07); } 6% { opacity: .95; transform: none; } 100% { opacity: 0; } }
 #page p { margin: 0 0 var(--gap); }
 #print p { margin: 0 0 .75em; }
 /* Joining paragraphs makes the browser freeze the size of the moved text; keep it following the page */
@@ -96,7 +93,7 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
   #window, #under, #shade, #beam, #bar, #lamp, #tools, #warning { display: none !important; }
   #print { display: block; white-space: pre-wrap; overflow-wrap: break-word; font-size: 12pt; line-height: 1.5; color: #000; }
 }
-@media (prefers-reduced-motion: reduce) { .strike { display: none; } #paper, #backing, #lamp, #beam { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { #paper, #backing, #lamp, #beam { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -241,7 +238,6 @@ let y = 0, lastTop = 0;
 const snap = length => Math.round(length * devicePixelRatio) / devicePixelRatio;
 let zoom = Number(load('zoom', '100')) || 100;   // percent
 function fitText() {
-  document.querySelectorAll('.strike').forEach(old => old.remove());   // drying letters would be left at the old size
   const size = snap(Math.min(36, Math.max(14, innerWidth * 0.021)) * zoom / 100), set = (name, value) => root.style.setProperty(name, value + 'px');
   set('--size', size); set('--line', snap(size * 1.5)); set('--gap', snap(size * 0.75));
   page.style.marginLeft = '0'; page.style.marginLeft = snap((innerWidth - page.getBoundingClientRect().width) / 2) + 'px';
@@ -313,9 +309,9 @@ function expose() {
     for (let row = 0, i = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, i++, at += 4) {
       const grain = (Math.random() - 0.5) * 2.5;   // dither, so the falloff shows no bands
       // Room light plus lamp light, compressed the way film and eyes do. Red saturates first: the hot spot turns pale.
-      data[at] = 255 * (1 - Math.exp(-level * (0.94 * room[row] + lamp[i] * 1.75))) + grain;
-      data[at + 1] = 255 * (1 - Math.exp(-level * (0.64 * room[row] + lamp[i] * 1.45))) + grain;
-      data[at + 2] = 255 * (1 - Math.exp(-level * (0.315 * room[row] + lamp[i] * 0.66))) + grain;
+      data[at] = 255 * (1 - Math.exp(-level * (0.9 * room[row] + lamp[i] * 1.72))) + grain;
+      data[at + 1] = 255 * (1 - Math.exp(-level * (0.65 * room[row] + lamp[i] * 1.46))) + grain;
+      data[at + 2] = 255 * (1 - Math.exp(-level * (0.4 * room[row] + lamp[i] * 0.9))) + grain;
       data[at + 3] = 255;
     }
   });
@@ -417,17 +413,6 @@ function play(kind, column = 0.5) {
 document.execCommand('defaultParagraphSeparator', false, 'p');
 document.execCommand('styleWithCSS', false, false);
 let lastColumn = 0;
-function strike(letter, caret) {
-  const { focusNode, focusOffset } = getSelection();
-  if (focusNode.nodeType !== 3 || focusOffset < letter.length) return;
-  const range = document.createRange();
-  range.setStart(focusNode, focusOffset - letter.length); range.setEnd(focusNode, focusOffset);
-  const mark = document.createElement('span');
-  mark.className = 'strike'; mark.textContent = letter; mark.setAttribute('aria-hidden', 'true');
-  mark.style.left = range.getBoundingClientRect().left + 'px'; mark.style.top = caret.top + 'px';
-  mark.onanimationend = () => mark.remove();
-  $('gaps').before(mark);
-}
 const insert = text => document.execCommand('insertText', false, text);
 
 page.addEventListener('keydown', event => {
@@ -458,8 +443,6 @@ page.addEventListener('input', event => {
   const column = (caret.left - page.offsetLeft) / page.offsetWidth, newLine = caret.top > previousTop + 4;
   if (newLine && type.startsWith('insert')) play('return');
   else play(event.data === ' ' || type.startsWith('delete') ? 'space' : 'key', column);
-  if (newLine || type !== 'insertText') document.querySelectorAll('.strike').forEach(old => old.remove());
-  else if (event.data?.trim()) strike(event.data, caret);
   if (type === 'insertText' && !newLine && lastColumn < BELL_AT && column >= BELL_AT) play('bell', 0.9);
   lastColumn = column;
 });
