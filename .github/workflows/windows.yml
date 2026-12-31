@@ -19,7 +19,6 @@ jobs:
           copy windows/bin/Release/net48/Typewriter.exe dist
           copy windows/test/test.mjs test
           cd test
-          npm install --no-save playwright-core@1.56.1
           node test.mjs ../dist/Typewriter.exe ../shots
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
