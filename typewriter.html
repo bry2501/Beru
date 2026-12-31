@@ -241,6 +241,7 @@ let y = 0, lastTop = 0;
 const snap = length => Math.round(length * devicePixelRatio) / devicePixelRatio;
 let zoom = Number(load('zoom', '100')) || 100;   // percent
 function fitText() {
+  document.querySelectorAll('.strike').forEach(old => old.remove());   // drying letters would be left at the old size
   const size = snap(Math.min(36, Math.max(14, innerWidth * 0.021)) * zoom / 100), set = (name, value) => root.style.setProperty(name, value + 'px');
   set('--size', size); set('--line', snap(size * 1.5)); set('--gap', snap(size * 0.75));
   page.style.marginLeft = '0'; page.style.marginLeft = snap((innerWidth - page.getBoundingClientRect().width) / 2) + 'px';
