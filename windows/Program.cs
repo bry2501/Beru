@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -96,6 +97,7 @@ class Window : Form
             }
         };
         FormClosing += OnClosing;
+        Activated += (sender, args) => { if (ready) view.Focus(); };   // ready to type after switching back
     }
 
     async System.Threading.Tasks.Task Start()
@@ -110,6 +112,13 @@ class Window : Form
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;   // no reload or browser search; the page handles its own keys
+        core.Settings.IsZoomControlEnabled = false;
+        core.ContextMenuRequested += (sender, args) =>
+        {
+            // Keep spelling suggestions and cut, copy, paste; drop what belongs to a web browser.
+            var unwanted = new HashSet<string> { "back", "forward", "reload", "saveAs", "print", "share", "webCapture", "webSelect", "inspectElement", "createQrCode" };
+            for (var i = args.MenuItems.Count - 1; i >= 0; i--) if (unwanted.Contains(args.MenuItems[i].Name)) args.MenuItems.RemoveAt(i);
+        };
         core.SetVirtualHostNameToFolderMapping("typewriter.example", app, CoreWebView2HostResourceAccessKind.Deny);
         // Only the app's own page may run here, because it can write files.
         core.NavigationStarting += (sender, args) => args.Cancel = !args.Uri.StartsWith(Origin, StringComparison.Ordinal);
@@ -123,7 +132,7 @@ class Window : Form
             BeginInvoke(new Action(() => Answer(message)));   // dialogs must not open inside the event
         };
         core.NavigationCompleted += (sender, args) => { ready = args.IsSuccess; view.Focus(); };
-        core.Navigate(Origin + "index.html");
+        core.Navigate(Origin + "index.html?" + DateTime.UtcNow.Ticks);   // never a cached older version
     }
 
     /* ---------- Requests from the page ---------- */
@@ -137,11 +146,19 @@ class Window : Form
             switch (Get("op"))
             {
                 case "quit": quitting = true; Close(); return;
-                case "stat": reply["stamp"] = Stamp(Get("path")); break;
+                case "stat": reply["stamp"] = Unchanged(Get("path"), Get("stamp")) ? Get("stamp") : Stamp(Get("path")); break;
                 case "write": reply["stamp"] = Write(Get("path"), Get("stamp"), Convert.FromBase64String(Get("data"))); break;
                 case "pickSave":
                     using (var dialog = new SaveFileDialog { Filter = Filter, FileName = Get("name"), DefaultExt = "docx", FilterIndex = Get("name").EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? 2 : 1 })
-                        if (dialog.ShowDialog(this) == DialogResult.OK) { reply["path"] = dialog.FileName; reply["name"] = Path.GetFileName(dialog.FileName); }
+                        if (dialog.ShowDialog(this) == DialogResult.OK)
+                        {
+                            // Windows takes "Vol. 2" to have an extension already and leaves it alone.
+                            var path = dialog.FileName;
+                            var known = path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase);
+                            if (!known) path += dialog.FilterIndex == 2 ? ".txt" : ".docx";
+                            if (!known && File.Exists(path) && MessageBox.Show(this, Path.GetFileName(path) + " already exists. Replace it?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) break;
+                            reply["path"] = path; reply["name"] = Path.GetFileName(path);
+                        }
                     break;
                 case "pickOpen":
                     using (var dialog = new OpenFileDialog { Filter = "Word or text (*.docx;*.txt)|*.docx;*.txt" })
@@ -167,17 +184,30 @@ class Window : Form
 
     class ChangedException : Exception { }
 
-    static string Stamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks.ToString() : null;
+    // Identifies a file by what is in it, so a sync program that only touches its date does not look like a change.
+    static string Stamp(string path)
+    {
+        if (!File.Exists(path)) return null;
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var sha = SHA256.Create()) return Convert.ToBase64String(sha.ComputeHash(file));
+    }
 
-    // Writes beside the file and then swaps, so a crash or power cut can never leave it half written.
+    // The first version identified files by date, so that is still understood.
+    static bool Unchanged(string path, string expected) =>
+        expected != null && File.Exists(path) && (expected == File.GetLastWriteTimeUtc(path).Ticks.ToString() || expected == Stamp(path));
+
+    // Writes beside the file and then swaps, so a crash or power cut cannot leave it half written.
     static string Write(string path, string expected, byte[] data)
     {
-        if (expected != null && Stamp(path) != expected) throw new ChangedException();
+        if (expected != null && !Unchanged(path, expected)) throw new ChangedException();
         var fresh = path + ".typewriter-tmp";
         try
         {
             using (var file = new FileStream(fresh, FileMode.Create)) { file.Write(data, 0, data.Length); file.Flush(true); }
-            if (File.Exists(path)) File.Replace(fresh, path, null); else File.Move(fresh, path);
+            if (!File.Exists(path)) File.Move(fresh, path);
+            else
+                try { File.Replace(fresh, path, null); }
+                catch (Exception error) when (error is IOException || error is PlatformNotSupportedException) { File.Copy(fresh, path, true); }   // some network and USB drives cannot swap
         }
         finally { if (File.Exists(fresh)) File.Delete(fresh); }
         return Stamp(path);
@@ -190,8 +220,17 @@ class Window : Form
         if (!quitting && ready)
         {
             // Let the page save first; it answers "quit". Close anyway if it does not.
-            args.Cancel = true;
             view.CoreWebView2.PostWebMessageAsJson("{\"event\":\"closing\"}");
+            if (args.CloseReason == CloseReason.WindowsShutDown)
+            {
+                // Refusing would hold up the shutdown, so wait here for the save instead.
+                var started = Environment.TickCount;
+                while (!quitting && Environment.TickCount - started < 3000) { Application.DoEvents(); Thread.Sleep(10); }
+                quitting = true;
+                SavePlacement();
+                return;
+            }
+            args.Cancel = true;
             var limit = new System.Windows.Forms.Timer { Interval = 4000 };
             limit.Tick += (s, e) => { limit.Stop(); quitting = true; Close(); };
             limit.Start();

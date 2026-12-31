@@ -41,6 +41,8 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 .strike { position: absolute; pointer-events: none; font: var(--size)/1.5 "Typewriter Worn", monospace; color: #050200; text-shadow: 0 0 2px #050200, 0 0 4px #14080399; animation: dry 1.1s ease-out forwards; }
 @keyframes dry { 0% { opacity: 1; transform: scale(1.07); } 6% { opacity: .95; transform: none; } 100% { opacity: 0; } }
 #page p, #print p { margin: 0 0 .75em; }
+/* Joining paragraphs makes the browser freeze the size of the moved text; keep it following the page */
+#page span { font-size: inherit !important; font-family: inherit !important; color: inherit !important; background: none !important; }
 #page ::selection { background: #7a4a1255; }
 
 #bar { position: fixed; left: 0; right: 0; top: var(--bar-y); height: 3px; background: linear-gradient(90deg, transparent, var(--bar) 5%, var(--bar) 95%, transparent); box-shadow: 0 3px 6px #0004; pointer-events: none; }
@@ -64,7 +66,7 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 #tools { position: fixed; left: 50%; bottom: 3.5vh; transform: translateX(-50%); transition: opacity .3s; }
 #pill, #menu { background: #4a3719ee; border-radius: 22px; box-shadow: 0 2px 12px #0004; padding: 4px 10px; }
 #pill { display: flex; align-items: center; }
-#menu { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 8px; border-radius: 14px; display: grid; min-width: 210px; }
+#menu { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 8px; border-radius: 14px; display: grid; min-width: 210px; max-height: calc(96.5vh - 74px); overflow-y: auto; }
 #menu[hidden] { display: none; }
 #tools button { font: 16px/1 "Courier Prime", monospace; color: #f7ecd2; padding: 10px 13px; white-space: nowrap; }
 #tools button { background: none; border: 0; border-radius: 8px; cursor: pointer; }
@@ -274,6 +276,7 @@ function expose() {
   });
 }
 function paintLight() {
+  if (!innerWidth || !innerHeight) return;   // minimised
   const scale = Math.max(2, innerWidth / 800), width = Math.round(innerWidth * 2 / scale), height = Math.round(innerHeight / scale);
   const lampY = barY(), reach = innerHeight * 0.34;
   lightMap = { width, height, lamp: new Float32Array(width * height), room: new Float32Array(height) };
@@ -435,6 +438,8 @@ const insert = text => document.execCommand('insertText', false, text);
 page.addEventListener('keydown', event => {
   const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
   if (event.key === 'Tab' && plain && !event.shiftKey) { event.preventDefault(); insert('\t'); }
+  // Follow the caret while a key is held, not only once it is let go.
+  if (/^(Arrow|Home|End|Page)/.test(event.key)) requestAnimationFrame(follow);
   if (event.key === 'Escape') { showMenu(false); root.classList.remove('writing'); }
 });
 page.addEventListener('beforeinput', event => {
@@ -466,12 +471,13 @@ page.addEventListener('input', event => {
 page.addEventListener('keyup', event => { if (/^(Arrow|Home|End|Page)/.test(event.key)) follow(); });
 page.addEventListener('mouseup', event => {
   if (event.button) return;   // leave the page still under a right-click spelling menu
-  showMenu(false); setTimeout(follow); });
+  showMenu(false); setTimeout(follow);
+});
 $('window').addEventListener('mousedown', event => {
   if (!page.contains(event.target)) { event.preventDefault(); showMenu(false); page.focus({ preventScroll: true }); }
 });
 addEventListener('wheel', event => {
-  if (event.ctrlKey) return;
+  if (event.ctrlKey || $('tools').contains(event.target)) return;
   const step = event.deltaY * (event.deltaMode === 1 ? 34 : 1);
   y = Math.min(barY() - 60, Math.max(barY() - page.offsetHeight, y - step));
   root.classList.remove('writing');
@@ -644,8 +650,11 @@ function write() {   // one at a time, always the newest text
 function writeFailed(error) {
   if (error.name === 'Changed' || error.name === 'NotFoundError') {
     warn(`${target?.name ?? 'The file'} was changed, moved or deleted by another program, so it was left alone. Your writing is safe here: press Ctrl+S to save it as a new file.`);
-    setTarget(null);
-  } else { saveFailed = true; warn('Could not save the file: ' + error.message + ' Your writing is still kept here, and saving will be tried again.'); status('not saved'); }
+    dirty = !isEmpty();   // this text is no longer in any file
+    setTarget(null); storeDraft();
+  } else { saveFailed = true; warn('Could not save the file: ' + error.message + ' Your writing is still kept here, and saving will be tried again.'); status('not saved');
+    unsavedSince = 0; clearTimeout(autosaveTimer); autosaveTimer = setTimeout(autosave, 8000);
+  }
 }
 // Once the page has a file, it is kept up to date: after a pause in typing, or every ten seconds without one.
 function scheduleAutosave() {
@@ -653,13 +662,14 @@ function scheduleAutosave() {
   if (!target) return;
   unsavedSince ||= Date.now();
   clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(async () => {
-    autosaveTimer = 0;
-    try {
-      if (!host && await target?.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') return status('press Ctrl+S to save');
-      await write();
-    } catch (error) { writeFailed(error); }
-  }, Math.max(0, Math.min(1500, unsavedSince + 10000 - Date.now())));
+  autosaveTimer = setTimeout(autosave, Math.max(0, Math.min(1500, unsavedSince + 10000 - Date.now())));
+}
+async function autosave() {
+  autosaveTimer = 0;
+  try {
+    if (!host && await target?.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') return status('press Ctrl+S to save');
+    await write();
+  } catch (error) { writeFailed(error); }
 }
 
 async function save(asNew) {
@@ -734,7 +744,7 @@ async function resume() {   // pick the file up again where the last session lef
   if (!host || !last) return status();
   target = last;
   try {
-    const { stamp } = await ask('stat', { path: last.path });
+    const { stamp } = await ask('stat', { path: last.path, stamp: last.stamp });
     if (stamp !== last.stamp) throw problem('Changed', '');
     if (dirty) scheduleAutosave(); else status();
   } catch (error) { writeFailed(error); }

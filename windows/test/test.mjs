@@ -1,6 +1,6 @@
 // Uses the real Typewriter.exe on Windows through the keyboard. Usage: node test.mjs <path to exe> <empty output folder>
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -25,13 +25,13 @@ async function start() { app = spawn(exe); closed = new Promise(done => app.on('
 async function close() { execFileSync('taskkill', ['/PID', String(app.pid)]); assert(await Promise.race([closed.then(() => true), sleep(10000)]), 'closes'); }
 const step = text => console.log('ok  ' + text);
 
-const file = path.join(out, 'My story.docx'), text = () => readFileSync(file, 'utf8');
+const file = path.join(out, 'Vol. 2 draft.docx'), notes = path.join(out, 'notes.txt'), text = () => readFileSync(file, 'utf8');
 await start();
 keys('Typed on Windows. ', 'I did not recieve it. ');
 ctrl('S');
 await sleep(2500);
 picture('dialog.png');
-keys(file, '{ENTER}');
+keys(file.replace('.docx', ''), '{ENTER}');   // the dot must not be taken for an extension
 await until('saved through the Windows dialog', () => text().includes('Typed on Windows.'));
 step('saves through the Windows dialog');
 await sleep(1000);
@@ -54,6 +54,23 @@ step('second start does not open a second window');
 keys(' and more');
 await until('continues in the same file', () => text().includes('Last words and more'));
 step('reopens where it stopped, in the same file');
+utimesSync(file, new Date(), new Date(Date.now() - 5000));
+keys(' after a sync');
+await until('a new date alone is no conflict', () => text().includes('more after a sync'));
+step('ignores a changed date');
+powershell(`Add-Type -Name Win -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);'; $w=(Get-Process -Id ${app.pid}).MainWindowHandle; [void][Test.Win]::ShowWindow($w, 6); Start-Sleep 1; [void][Test.Win]::ShowWindow($w, 9); Start-Sleep 1`);
+keys(' and minimising');
+await until('types after minimising', () => text().includes('sync and minimising'));
+step('ready to type after minimising');
+ctrl('P'); await sleep(5000); picture('print.png'); keys('{ESC}'); await sleep(1500);
+writeFileSync(notes, 'From Notepad');
+const story = text();
+ctrl('O'); await sleep(2500); keys(notes, '{ENTER}'); await sleep(1500);
+keys(' and Typewriter');
+await until('opened file autosaves', () => readFileSync(notes, 'utf8') === 'From Notepad and Typewriter');
+assert.equal(text(), story);
+step('opens another file and saves only that one');
+ctrl('O'); await sleep(2500); keys(file, '{ENTER}'); await sleep(1500);
 writeFileSync(file, 'changed elsewhere');
 keys(' again');
 await sleep(4000);
