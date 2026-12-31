@@ -70,6 +70,7 @@ class Window : Form
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly string placement = Path.Combine(Program.Folder, "window.txt");
+    static readonly string Try = Environment.GetEnvironmentVariable("TW_TRY") ?? "";
     bool ready, quitting;
     FormWindowState before;
 
@@ -97,15 +98,16 @@ class Window : Form
             }
         };
         FormClosing += OnClosing;
-        // Shrinking the view to nothing leaves it blank after minimising, so hide it meanwhile and show it afresh.
-        Resize += (sender, args) =>
+        var t = Try;
+        if (t.Contains("hide")) Resize += (o, e) => { var show = WindowState != FormWindowState.Minimized; if (view.Visible != show) view.Visible = show; };
+        if (t.Contains("keep"))
         {
-            var show = WindowState != FormWindowState.Minimized;
-            if (view.Visible == show) return;
-            view.Visible = show;
-            if (show && ready) view.Focus();
-        };
-        Activated += (sender, args) => { if (ready) view.Focus(); };   // ready to type after switching back
+            view.Dock = DockStyle.None;
+            Action fit = () => { if (WindowState != FormWindowState.Minimized && ClientSize.Width > 0) view.Bounds = ClientRectangle; };
+            Layout += (o, e) => fit();
+        }
+        if (t.Contains("nudge")) Resize += (o, e) => { if (ready && WindowState != FormWindowState.Minimized) BeginInvoke(new Action(() => { var d = view.Dock; view.Dock = DockStyle.None; view.Width -= 1; view.Width += 1; view.Dock = d; })); };
+        if (t.Contains("focus")) Activated += (o, e) => { if (ready) view.Focus(); };
     }
 
     async System.Threading.Tasks.Task Start()
@@ -114,7 +116,7 @@ class Window : Form
         Directory.CreateDirectory(app);
         foreach (var name in new[] { "index.html", "WebView2Loader.dll" }) File.WriteAllBytes(Path.Combine(app, name), Program.Resource(name));
         CoreWebView2Environment.SetLoaderDllFolderPath(app);
-        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Folder, "data")));
+        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Folder, "data"), new CoreWebView2EnvironmentOptions(Try.Contains("occl") ? "--disable-features=CalculateNativeWinOcclusion" : Try.Contains("nogpu") ? "--disable-gpu" : null)));
 
         var core = view.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
