@@ -10,8 +10,11 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 const powershell = script => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
 const picture = name => powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, name)}')`);
 async function until(what, check) {
-  for (let i = 0; i < 100; i++) { try { const value = await check(); if (value) return value; } catch {} await sleep(200); }
-  throw new Error('timed out: ' + what);
+  let last;
+  for (let i = 0; i < 100; i++) { try { const value = await check(); if (value) return value; last = null; } catch (error) { last = error; } await sleep(200); }
+  picture('failure.png');
+  console.log(powershell("Get-Process Typewriter,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,MainWindowTitle | Out-String; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List Message | Out-String"));
+  throw new Error('timed out: ' + what, { cause: last });
 }
 async function start() {
   const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' } });
