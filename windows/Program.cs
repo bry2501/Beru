@@ -97,6 +97,14 @@ class Window : Form
             }
         };
         FormClosing += OnClosing;
+        // Shrinking the view to nothing leaves it blank after minimising, so hide it meanwhile and show it afresh.
+        Resize += (sender, args) =>
+        {
+            var show = WindowState != FormWindowState.Minimized;
+            if (view.Visible == show) return;
+            view.Visible = show;
+            if (show && ready) view.Focus();
+        };
         Activated += (sender, args) => { if (ready) view.Focus(); };   // ready to type after switching back
     }
 

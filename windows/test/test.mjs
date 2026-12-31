@@ -12,6 +12,11 @@ function picture(name) {
   const small = powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, name)}'); $s=New-Object Drawing.Bitmap $i,900,([int](900*$b.Height/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`);
   console.log(`PICTURE ${name} ${small}`);
 }
+// The lamp makes some of the window bright; a window that failed to draw is one flat dark colour.
+function drawn(name) {
+  const light = Number(powershell(`Add-Type -AssemblyName System.Drawing; $i=New-Object Drawing.Bitmap '${path.join(out, name)}'; $most=0; for($x=20;$x -lt $i.Width-20;$x+=12){for($y=60;$y -lt $i.Height-120;$y+=12){$b=$i.GetPixel($x,$y).GetBrightness(); if($b -gt $most){$most=$b}}}; [int]($most*100)`));
+  assert(light > 45, `${name} is blank (brightness ${light})`);
+}
 async function until(what, check) {
   for (let i = 0; i < 60; i++) { try { if (check()) return; } catch {} await sleep(200); }
   picture('failure.png');
@@ -61,17 +66,17 @@ step('ignores a changed date');
 powershell(`Add-Type -Name Win -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);'; $w=(Get-Process -Id ${app.pid}).MainWindowHandle; [void][Test.Win]::ShowWindow($w, 6); Start-Sleep 1; [void][Test.Win]::ShowWindow($w, 9); Start-Sleep 1`);
 keys(' and minimising');
 await until('types after minimising', () => text().includes('sync and minimising'));
-picture('minimised.png');
+picture('minimised.png'); drawn('minimised.png');
 step('ready to type after minimising');
 ctrl('P'); await sleep(5000); picture('print.png'); keys('{ESC}'); await sleep(2000); picture('printed.png');
 writeFileSync(notes, 'From Notepad');
 const story = text();
-ctrl('O'); await sleep(2500); picture('open.png'); keys(notes, '{ENTER}'); await sleep(1500);
+ctrl('O'); await sleep(2500); picture('open.png'); keys(notes, '%o'); await sleep(1500);
 keys(' and Typewriter');
 await until('opened file autosaves', () => readFileSync(notes, 'utf8') === 'From Notepad and Typewriter');
 assert.equal(text(), story);
 step('opens another file and saves only that one');
-ctrl('O'); await sleep(2500); keys(file, '{ENTER}'); await sleep(1500);
+ctrl('O'); await sleep(2500); keys(file, '%o'); await sleep(1500);
 writeFileSync(file, 'changed elsewhere');
 keys(' again');
 await sleep(4000);
