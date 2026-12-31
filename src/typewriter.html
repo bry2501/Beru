@@ -97,7 +97,7 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 <body>
 <div id="under"><div id="backing"><div id="sheet"></div></div></div>
 <div id="window"><div id="paper">
-  <div id="page" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Paper" spellcheck="true" autocapitalize="off"></div>
+  <div id="page" contenteditable="false" role="textbox" aria-multiline="true" aria-label="Paper" spellcheck="true" autocapitalize="off"></div>
   <div id="gaps"></div>
 </div></div>
 <canvas id="shade"></canvas>
@@ -193,14 +193,36 @@ $('warning').onclick = () => { $('warning').hidden = true; };
 
 let volume = Number(load('volume', load('sound', '1') === '0' ? '0' : '60'));   // 0 to 100
 const settings = { spelling: load('spelling', '1') === '1' };
-let dirty = load('dirty', '0') === '1';   // changed since last saved to a file
+let dirty = false;   // changed since last saved to a file
 let target = null;   // the file being written: { name, stamp } plus a path (Windows app) or a handle (browser)
-let fileName = load('name', 'untitled.docx');
+let fileName = 'untitled.docx';
 let storeTimer = 0;
+let begun = false;
 function storeDraft() {
+  if (!begun) return;   // the last draft has not been read yet
   clearTimeout(storeTimer); storeTimer = 0;
-  const model = toModel();
-  store('doc', JSON.stringify(model)); store('dirty', dirty ? '1' : '0'); store('name', fileName);
+  const draft = { doc: JSON.stringify(toModel()), dirty: dirty ? '1' : '0', name: fileName, target: JSON.stringify(host && target ? target : null), time: String(Date.now()) };
+  for (const key in draft) store(key, draft[key]);
+  backup('readwrite', drafts => drafts.put(draft, 'draft')).catch(() => {});
+}
+// A second copy in a separate store. Browsers can open a page saved on disk with its first store looking empty.
+let database;
+function backup(mode, action) {
+  database ??= new Promise((resolve, reject) => {
+    const opening = indexedDB.open('typewriter', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('drafts');
+    opening.onsuccess = () => resolve(opening.result); opening.onerror = () => reject(opening.error);
+  });
+  return database.then(db => new Promise((resolve, reject) => {
+    const request = action(db.transaction('drafts', mode).objectStore('drafts'));
+    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+  }));
+}
+async function lastDraft() {   // the newer of the two copies
+  const first = { doc: load('doc', null), dirty: load('dirty', '0'), name: load('name', 'untitled.docx'), target: load('target', 'null'), time: load('time', '0') };
+  const patience = new Promise(resolve => setTimeout(resolve, 2000));
+  const second = await Promise.race([backup('readonly', drafts => drafts.get('draft')), patience]).catch(() => null);
+  return second && Number(second.time) > Number(first.time) ? second : first;
 }
 function draftChanged() { dirty = true; scheduleAutosave(); if (!storeTimer) storeTimer = setTimeout(storeDraft, 400); }
 addEventListener('pagehide', () => { if (storeTimer) storeDraft(); });
@@ -623,7 +645,6 @@ function status(text) {
 function setTarget(file) {
   target = file;
   if (file) fileName = file.name;
-  store('target', JSON.stringify(host && file ? file : null));   // a browser cannot reopen a file by itself
   status();
 }
 function setDocument(model, name, file) {
@@ -735,13 +756,11 @@ $('file').onchange = async () => {
 };
 async function finish() {   // the Windows app is closing
   storeDraft();
-  if (dirty && target) try { await write(); } catch {}   // the draft is kept either way
+  if (begun && dirty && target) try { await write(); } catch {}   // the draft is kept either way
   storeDraft();
   host.postMessage(JSON.stringify({ id: 0, op: 'quit' }));
 }
-async function resume() {   // pick the file up again where the last session left it
-  let last = null;
-  try { last = JSON.parse(load('target', 'null')); } catch {}
+async function resume(last) {   // pick the file up again where the last session left it
   if (!host || !last) return status();
   target = last;
   try {
@@ -792,12 +811,16 @@ $('sound').onchange = () => play('key');
 $('light').onpointerup = $('sound').onpointerup = () => page.focus({ preventScroll: true });
 
 applySettings(); paintLight(); paintPaper();
-let draft;
-try { draft = JSON.parse(load('doc', 'null')); } catch {}
-render(draft || fromText(load('draft', '')));   // "draft" is where the first version kept plain text
-storeDraft(); caretToEnd(); follow();
-document.fonts.ready.then(follow);
-resume();
+async function begin() {
+  const draft = await lastDraft(), read = text => { try { return JSON.parse(text); } catch { return null; } };
+  render(read(draft.doc) || fromText(load('draft', '')));   // "draft" is where the first version kept plain text
+  dirty = draft.dirty === '1'; fileName = draft.name; begun = true;
+  page.contentEditable = 'true';
+  caretToEnd(); follow();
+  document.fonts.ready.then(follow);
+  resume(read(draft.target));   // nothing is stored until something changes, so a failed start cannot erase a draft
+}
+begin();
 </script>
 </body>
 </html>
