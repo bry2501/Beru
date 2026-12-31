@@ -28,6 +28,14 @@ const keys = (...all) => powershell(`Add-Type -AssemblyName System.Windows.Forms
 const ctrl = letter => powershell(`Add-Type -Name Keys -Namespace Test -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'; foreach ($k in @(17,0),@(${letter.charCodeAt(0)},0),@(${letter.charCodeAt(0)},2),@(17,2)) { [Test.Keys]::keybd_event($k[0], 0, $k[1], [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }`);
 async function start() { app = spawn(exe); closed = new Promise(done => app.on('exit', done)); await sleep(6000); }
 async function close() { execFileSync('taskkill', ['/PID', String(app.pid)]); assert(await Promise.race([closed.then(() => true), sleep(10000)]), 'closes'); }
+async function openFile(name) {
+  ctrl('O'); await sleep(2500);
+  keys(name, '{ENTER}'); await sleep(1200);
+  // The first Enter may only accept the suggestion Windows makes for the name.
+  const waiting = () => powershell("(New-Object -ComObject WScript.Shell).AppActivate('Open')") === 'True';
+  if (waiting()) { console.log('Open window still there after Enter'); picture('open.png'); powershell("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SendKeys]::SendWait('{ENTER}')"); await sleep(1500); }
+  assert(!waiting(), 'Open window closes');
+}
 const step = text => console.log('ok  ' + text);
 
 const file = path.join(out, 'Vol. 2 draft.docx'), notes = path.join(out, 'notes.txt'), text = () => readFileSync(file, 'utf8');
@@ -71,12 +79,12 @@ step('ready to type after minimising');
 ctrl('P'); await sleep(5000); picture('print.png'); keys('{ESC}'); await sleep(2000); picture('printed.png');
 writeFileSync(notes, 'From Notepad');
 const story = text();
-ctrl('O'); await sleep(2500); picture('open.png'); keys(notes, '%o'); await sleep(1500);
+await openFile(notes);
 keys(' and Typewriter');
 await until('opened file autosaves', () => readFileSync(notes, 'utf8') === 'From Notepad and Typewriter');
 assert.equal(text(), story);
 step('opens another file and saves only that one');
-ctrl('O'); await sleep(2500); keys(file, '%o'); await sleep(1500);
+await openFile(file);
 writeFileSync(file, 'changed elsewhere');
 keys(' again');
 await sleep(4000);

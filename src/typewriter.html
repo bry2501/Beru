@@ -85,7 +85,8 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 
 #print { display: none; }
 @media print {
-  @page { margin: 1in; }
+  /* Empty margin boxes replace the browser's own date and title lines */
+  @page { margin: 1in; @top-left { content: ""; } @top-center { content: ""; } @top-right { content: ""; } @bottom-left { content: ""; } @bottom-center { content: ""; } @bottom-right { content: ""; } }
   html, body { height: auto; overflow: visible; background: #fff; }
   #window, #under, #shade, #beam, #bar, #lamp, #tools, #warning { display: none !important; }
   #print { display: block; white-space: pre-wrap; overflow-wrap: break-word; font-size: 12pt; line-height: 1.5; color: #000; }
