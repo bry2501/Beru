@@ -30,7 +30,7 @@ async function start() { app = spawn(exe); closed = new Promise(done => app.on('
 async function close() { execFileSync('taskkill', ['/PID', String(app.pid)]); assert(await Promise.race([closed.then(() => true), sleep(10000)]), 'closes'); }
 async function openFile(name) {
   ctrl('O'); await sleep(2500);
-  keys(name, '{ENTER}'); await sleep(1200);
+  keys('%n', name, '{ENTER}'); await sleep(1200);   // Alt+N: the File name box
   // The first Enter may only accept the suggestion Windows makes for the name.
   const waiting = () => powershell("(New-Object -ComObject WScript.Shell).AppActivate('Open')") === 'True';
   if (waiting()) { console.log('Open window still there after Enter'); picture('open.png'); powershell("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SendKeys]::SendWait('{ENTER}')"); await sleep(1500); }
