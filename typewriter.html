@@ -21,21 +21,24 @@
 html, body { height: 100%; margin: 0; overflow: hidden; overflow: clip; }
 body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospace; }
 
-/* Bright paper lies underneath; #beam is a light map multiplied over paper and ink, so both are lit by the lamp */
-#grain, #beam { position: fixed; top: 0; height: 100%; pointer-events: none; }
-#grain { inset: 0; }
-#beam { left: -100vw; width: 200vw; mix-blend-mode: multiply; }
+/* From the bottom up: the sheet, the ink, the gaps where ink misses the paper's grain, then light and shade multiplied over all */
+#shade, #beam { position: fixed; top: 0; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
+#shade { left: 0; width: 100%; }
+#sheet, #gaps { position: absolute; left: 0; right: 0; top: -100vh; bottom: -100vh; background-size: 640px 640px; pointer-events: none; }
+#under { position: fixed; inset: 0; overflow: hidden; overflow: clip; }
+#beam { left: -100vw; width: 200vw; }
 
 #window {
   position: fixed; inset: 0; overflow: hidden; overflow: clip;
   -webkit-mask-image: linear-gradient(transparent 0, #000 26vh, #000 var(--bar-y), #0005 var(--bar-y), transparent 96vh);
   mask-image: linear-gradient(transparent 0, #000 26vh, #000 var(--bar-y), #0005 var(--bar-y), transparent 96vh);
 }
-#paper { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform 240ms cubic-bezier(.3, .1, .2, 1); }
+#paper, #backing { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform 240ms cubic-bezier(.3, .1, .2, 1); }
 #page {
   width: 62ch; max-width: 92vw; min-height: 40vh; margin: 0 auto; outline: 0;
   font-size: var(--size); line-height: 1.5; color: var(--ink); caret-color: var(--ink);
   white-space: pre-wrap; overflow-wrap: break-word; tab-size: 5;
+  text-shadow: 0 0 1.2px #140b0499;   /* ink creeping into the fibres */
 }
 #page p, #print p { margin: 0 0 .75em; }
 #page ::selection { background: #7a4a1255; }
@@ -69,6 +72,8 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 #tools button:focus-visible { outline: 2px solid var(--glow); }
 #pill button[aria-pressed=true] { background: #fff3; }
 #menu button { text-align: left; }
+#menu label { display: flex; align-items: center; gap: 14px; font-size: 16px; line-height: 1; color: #f7ecd2; padding: 8px 13px; }
+#light { flex: 1; width: 130px; margin: 0; accent-color: var(--glow); cursor: pointer; }
 #menu button[aria-pressed]::after { content: "off"; float: right; margin-left: 24px; opacity: .6; }
 #menu button[aria-pressed=true]::after { content: "on"; opacity: 1; }
 .writing #tools { opacity: 0; pointer-events: none; }
@@ -79,17 +84,19 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
 @media print {
   @page { margin: 1in; }
   html, body { height: auto; overflow: visible; background: #fff; }
-  #window, #grain, #beam, #bar, #lamp, #tools, #warning { display: none !important; }
+  #window, #under, #shade, #beam, #bar, #lamp, #tools, #warning { display: none !important; }
   #print { display: block; white-space: pre-wrap; overflow-wrap: break-word; font-size: 12pt; line-height: 1.5; color: #000; }
 }
-@media (prefers-reduced-motion: reduce) { #paper, #lamp, #beam { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { #paper, #backing, #lamp, #beam { transition: none !important; } }
 </style>
 </head>
 <body>
-<canvas id="grain"></canvas>
+<div id="under"><div id="backing"><div id="sheet"></div></div></div>
 <div id="window"><div id="paper">
   <div id="page" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Paper" spellcheck="true" autocapitalize="off"></div>
+  <div id="gaps"></div>
 </div></div>
+<canvas id="shade"></canvas>
 <canvas id="beam"></canvas>
 <div id="bar"></div>
 <div id="lamp"><i></i></div>
@@ -100,6 +107,7 @@ body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospa
     <button id="save" title="Ctrl+S">Save</button>
     <button id="printer" title="Ctrl+P">Print / PDF</button>
     <button id="full">Full screen</button>
+    <label title="Double-click to go back to the default">Light <input id="light" type="range" min="-100" max="100" step="5" value="0"></label>
     <button id="sound">Sound</button>
   </div>
   <div id="pill">
@@ -192,7 +200,10 @@ addEventListener('pagehide', () => { if (storeTimer) storeDraft(); });
 /* ---------- The line being written sits on the bar; the lamp follows the caret ---------- */
 let y = 0, lastTop = 0;
 const barY = () => $('bar').offsetTop;
-const place = () => { paper.style.transform = `translateY(${y}px)`; };
+function place() {
+  paper.style.transform = $('backing').style.transform = `translateY(${y}px)`;
+  $('backing').style.height = page.offsetHeight + 'px';
+}
 
 function caretPosition() {
   const selection = getSelection(), frame = paper.getBoundingClientRect();
@@ -243,49 +254,81 @@ function paint(canvas, width, height, shade) {
   shade(image.data);
   context.putImageData(image, 0, 0);
 }
-function paintLight() {
-  const scale = Math.max(2, innerWidth / 800), width = Math.round(innerWidth * 2 / scale), height = Math.round(innerHeight / scale);
-  const lampY = barY(), reach = innerHeight * 0.34;
+let lightMap, lightLevel = Number(load('light', '0')) || 0;   // -100 to 100; 0 is the default
+function expose() {
+  const { width, height, lamp, room } = lightMap, level = 2 ** (lightLevel / 75);
   paint($('beam'), width, height, data => {
-    for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at += 4) {
-      const px = (column + 0.5) * scale - innerWidth, up = lampY - (row + 0.5) * scale;
-      let light = 0;
-      for (const side of [-1, 1]) {   // two bulbs, turned slightly outward
-        const dx = px - side * 11, distance = Math.hypot(dx, up + 5);
-        const angle = Math.abs(Math.atan2(dx, up + 5) - side * 0.09);
-        const cone = 0.8 * Math.exp(-((angle / 0.42) ** 2.3)) + 0.2 * Math.exp(-((angle / 0.95) ** 2));
-        light += 1.15 * cone / (1 + (distance / reach) ** 2) * Math.exp(-((distance / (reach * 1.6)) ** 2));   // fades with distance, gone before the top
-      }
-      // The bar blocks the beam; only a little light spills under it.
-      if (up < 0) light = 0.3 * Math.exp(-Math.hypot(px, up * 1.6) / 70);
-      const room = up < 0 ? 1 - 0.42 * Math.exp(up / 38) : 1;   // the bar's own shadow, deepest right beneath it
+    for (let row = 0, i = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, i++, at += 4) {
       const grain = (Math.random() - 0.5) * 2.5;   // dither, so the falloff shows no bands
       // Room light plus lamp light, compressed the way film and eyes do. Red saturates first: the hot spot turns pale.
-      data[at] = 255 * (1 - Math.exp(-(0.94 * room + light * 1.75))) + grain;
-      data[at + 1] = 255 * (1 - Math.exp(-(0.64 * room + light * 1.45))) + grain;
-      data[at + 2] = 255 * (1 - Math.exp(-(0.315 * room + light * 0.66))) + grain;
+      data[at] = 255 * (1 - Math.exp(-level * (0.94 * room[row] + lamp[i] * 1.75))) + grain;
+      data[at + 1] = 255 * (1 - Math.exp(-level * (0.64 * room[row] + lamp[i] * 1.45))) + grain;
+      data[at + 2] = 255 * (1 - Math.exp(-level * (0.315 * room[row] + lamp[i] * 0.66))) + grain;
       data[at + 3] = 255;
     }
   });
-  // Paper: fine tooth plus soft unevenness, shaded as if lit from below, with darker corners.
-  const w = innerWidth, h = innerHeight, tooth = new Float32Array(w * (h + 1));
-  const cloud = (step) => {   // smooth random field
-    const columns = Math.ceil(w / step) + 2, values = Float32Array.from({ length: columns * (Math.ceil(h / step) + 3) }, () => Math.random() - 0.5);
+}
+function paintLight() {
+  const scale = Math.max(2, innerWidth / 800), width = Math.round(innerWidth * 2 / scale), height = Math.round(innerHeight / scale);
+  const lampY = barY(), reach = innerHeight * 0.34;
+  lightMap = { width, height, lamp: new Float32Array(width * height), room: new Float32Array(height) };
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
+    const px = (column + 0.5) * scale - innerWidth, up = lampY - (row + 0.5) * scale;
+    let light = 0;
+    for (const side of [-1, 1]) {   // two bulbs, turned slightly outward
+      const dx = px - side * 11, distance = Math.hypot(dx, up + 5);
+      const angle = Math.abs(Math.atan2(dx, up + 5) - side * 0.09);
+      const cone = 0.8 * Math.exp(-((angle / 0.42) ** 2.3)) + 0.2 * Math.exp(-((angle / 0.95) ** 2));
+      light += 1.15 * cone / (1 + (distance / reach) ** 2) * Math.exp(-((distance / (reach * 1.6)) ** 2));   // fades with distance, gone before the top
+    }
+    // The bar blocks the beam; only a little light spills under it.
+    if (up < 0) light = 0.3 * Math.exp(-Math.hypot(px, up * 1.6) / 70);
+    lightMap.lamp[at] = light;
+    // The bar's own shadow, deepest right beneath it.
+    lightMap.room[row] = up < 0 ? 1 - 0.42 * Math.exp(up / 38) : 1;
+  }
+  expose();
+  // Shade gathers at the edges; steep, so the text column itself stays readable.
+  const w = Math.ceil(innerWidth / 3), h = Math.ceil(innerHeight / 3);
+  paint($('shade'), w, h, data => {
+    for (let cy = 0, at = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++, at += 4) {
+      const out = Math.abs(cx / w * 2 - 1) ** 4.5 + Math.abs(cy / h * 2 - 1) ** 3.5;
+      data[at] = data[at + 1] = data[at + 2] = 255 * (1 - 0.82 * (1 - Math.exp(-out * 1.15))) + (Math.random() - 0.5) * 2.5;
+      data[at + 3] = 255;
+    }
+  });
+}
+
+/* ---------- Paper and ink share one grain: a seamless tile that travels with the page ---------- */
+function paintPaper() {
+  const size = 640, detail = devicePixelRatio > 1.25 ? 2 : 1, n = size * detail;
+  const field = cells => {   // smooth random field that wraps at the tile's edges
+    const values = Float32Array.from({ length: cells * cells }, () => Math.random() - 0.5);
     return (cx, cy) => {
-      const gx = cx / step, gy = cy / step, x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0, i = y0 * columns + x0;
+      const gx = cx / n * cells, gy = cy / n * cells, x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0;
+      const x1 = (x0 + 1) % cells, top = y0 * cells, low = (y0 + 1) % cells * cells;
       const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-      return (values[i] * (1 - sx) + values[i + 1] * sx) * (1 - sy) + (values[i + columns] * (1 - sx) + values[i + columns + 1] * sx) * sy;
+      return (values[top + x0] * (1 - sx) + values[top + x1] * sx) * (1 - sy) + (values[low + x0] * (1 - sx) + values[low + x1] * sx) * sy;
     };
   };
-  const fibre = cloud(3), mottle = cloud(90);
-  for (let i = 0, cy = 0; cy <= h; cy++) for (let cx = 0; cx < w; cx++, i++) tooth[i] = fibre(cx, cy) * 1.2 + (Math.random() - 0.5) * 0.5;
-  paint($('grain'), w, h, data => {
-    for (let i = 0, at = 0, cy = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++, i++, at += 4) {
-      // Steep towards the edges, so the text column itself stays readable.
-      const out = Math.abs(cx / w * 2 - 1) ** 4.5 + Math.abs(cy / h * 2 - 1) ** 3.5, edge = 0.82 * (1 - Math.exp(-out * 1.15));
-      const level = (1 - edge) * (1 + (tooth[i] - tooth[i + w]) * 0.075 + mottle(cx, cy) * 0.035);
-      data[at] = 247 * level; data[at + 1] = 233 * level; data[at + 2] = 204 * level; data[at + 3] = 255;
-    }
+  const fibre = field(213), fine = field(420), mottle = field(8), strike = field(46), tooth = new Float32Array(n * n);
+  for (let cy = 0, i = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++, i++) tooth[i] = fibre(cx, cy) * 1.1 + fine(cx, cy) * 0.6;
+  const draw = (element, alpha) => {
+    const canvas = document.createElement('canvas');
+    paint(canvas, n, n, data => {
+      for (let cy = 0, i = 0, at = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++, i++, at += 4) {
+        const level = 1 + (tooth[i] - tooth[(i + n * detail) % (n * n)]) * 0.075 + mottle(cx, cy) * 0.025;   // lit from below
+        data[at] = 247 * level; data[at + 1] = 233 * level; data[at + 2] = 204 * level;
+        data[at + 3] = 255 * alpha(tooth[i], cx, cy);
+      }
+    });
+    canvas.toBlob(blob => { element.style.backgroundImage = `url(${URL.createObjectURL(blob)})`; });
+  };
+  draw($('sheet'), () => 1);
+  // Bare paper over the ink: in the dips of the grain, more so where a key struck lightly. Invisible on blank paper.
+  draw($('gaps'), (height, cx, cy) => {
+    const light = Math.max(0, strike(cx, cy) + 0.08);
+    return Math.min(0.5, Math.max(0, -height - 0.14 + light * 0.4) * 1.25 + light * 0.22);
   });
 }
 
@@ -375,7 +418,7 @@ addEventListener('resize', () => { follow(); clearTimeout(resizeTimer); resizeTi
 for (const target of [window, $('window')]) target.addEventListener('scroll', () => { target.scrollTo(0, 0); });
 addEventListener('mousemove', event => { if (event.movementX || event.movementY) root.classList.remove('writing'); });
 
-$('tools').addEventListener('mousedown', event => event.preventDefault());   // keep the caret in the page
+$('tools').addEventListener('mousedown', event => { if (event.target !== $('light')) event.preventDefault(); });   // keep the caret in the page
 
 /* ---------- Word files. A .docx is a zip of XML; only paragraphs, line breaks, tabs and B/I/U are kept ---------- */
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', MARK = '<!--typewriter-->';
@@ -537,7 +580,18 @@ function applySettings() {
 for (const key in settings) $(key).onclick = () => { settings[key] = !settings[key]; store(key, settings[key] ? '1' : '0'); applySettings(); };
 $('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); };
 
-applySettings(); paintLight();
+let exposing = 0;
+function setLight(value) {
+  lightLevel = Math.abs(value) <= 5 ? 0 : value;   // settles on the default near the middle
+  store('light', lightLevel);
+  if (!exposing) exposing = requestAnimationFrame(() => { exposing = 0; expose(); });
+}
+$('light').value = lightLevel;
+$('light').oninput = () => setLight(Number($('light').value));
+$('light').ondblclick = () => { $('light').value = 0; setLight(0); };
+$('light').onpointerup = () => page.focus({ preventScroll: true });
+
+applySettings(); paintLight(); paintPaper();
 let draft;
 try { draft = JSON.parse(load('doc', 'null')); } catch {}
 render(draft || fromText(load('draft', '')));   // "draft" is where the first version kept plain text
