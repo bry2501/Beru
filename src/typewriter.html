@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typewriter</title>
+<style>
+/* Courier Prime, and "Typewriter Worn" made from it, embedded so the app works offline. Copyright 2015 The Courier Prime Project Authors. SIL Open Font License 1.1, https://openfontlicense.org */
+@@FONTS@@
+
+:root {
+  --ink: #140b04; --bar: #2b2118;
+  --glow: #ffe07a;
+  --size: clamp(14px, 2.1vw, 36px); --bar-y: 74vh;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; overflow: clip; }
+body { background: #f7e9cc; font-family: "Courier Prime", "Courier New", monospace; }
+
+/* From the bottom up: the sheet, the ink, the gaps where ink misses the paper's grain, then light and shade multiplied over all */
+#shade, #beam { position: fixed; top: 0; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
+#shade { left: 0; width: 100%; }
+#sheet, #gaps { position: absolute; left: 0; right: 0; top: -100vh; bottom: -100vh; background-size: 640px 640px; pointer-events: none; }
+#under { position: fixed; inset: 0; overflow: hidden; overflow: clip; }
+#beam { left: -100vw; width: 200vw; }
+
+#window {
+  position: fixed; inset: 0; overflow: hidden; overflow: clip;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 26vh, #000 var(--bar-y), #0005 var(--bar-y), transparent 96vh);
+  mask-image: linear-gradient(transparent 0, #000 26vh, #000 var(--bar-y), #0005 var(--bar-y), transparent 96vh);
+}
+#paper, #backing { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform 240ms cubic-bezier(.3, .1, .2, 1); }
+#page {
+  width: 62ch; max-width: 92vw; min-height: 40vh; margin: 0 auto; outline: 0;
+  font-family: "Typewriter Worn", "Courier Prime", monospace; font-size: var(--size); line-height: 1.5; color: var(--ink); caret-color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: break-word; tab-size: 5;
+  text-shadow: 0 0 1.2px #140b0499;   /* ink creeping into the fibres */
+}
+/* Fresh ink: a wet copy of the letter just struck, drying away */
+.strike { position: absolute; pointer-events: none; font: var(--size)/1.5 "Typewriter Worn", monospace; color: #050200; text-shadow: 0 0 2px #050200, 0 0 4px #14080399; animation: dry 1.1s ease-out forwards; }
+@keyframes dry { 0% { opacity: 1; transform: scale(1.07); } 6% { opacity: .95; transform: none; } 100% { opacity: 0; } }
+#page p, #print p { margin: 0 0 .75em; }
+#page ::selection { background: #7a4a1255; }
+
+#bar { position: fixed; left: 0; right: 0; top: var(--bar-y); height: 3px; background: linear-gradient(90deg, transparent, var(--bar) 5%, var(--bar) 95%, transparent); box-shadow: 0 3px 6px #0004; pointer-events: none; }
+#lamp {
+  position: fixed; left: -32px; top: calc(var(--bar-y) - 7px); width: 64px; height: 17px; border-radius: 8px; pointer-events: none;
+  background: linear-gradient(#b59a68, #5b4a33 18%, #2a211a 55%, #120d0a); box-shadow: 0 4px 7px #0008, 0 1px 1px #000a;
+}
+/* The bulbs, their bloom, and the glint they leave along the bar */
+#lamp::before {
+  content: ""; position: absolute; left: 14px; right: 14px; top: 2px; height: 10px; border-radius: 5px;
+  background: radial-gradient(circle at 28% 50%, #fff 0 2.5px, #ffe9a8 4px, transparent 6px), radial-gradient(circle at 72% 50%, #fff 0 2.5px, #ffe9a8 4px, transparent 6px), #3b2a16;
+}
+#lamp::after {
+  content: ""; position: absolute; left: -58px; top: -72px; width: 180px; height: 150px; mix-blend-mode: screen;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, #ffe9b0b0, #ffcf7038 28%, #ffc05012 58%, transparent);
+}
+#lamp i { position: absolute; left: -110px; width: 284px; top: 7px; height: 1px; background: linear-gradient(90deg, transparent, #ffd98a 38%, transparent 39% 61%, #ffd98a 62%, transparent); }
+#lamp, #beam { will-change: transform; transition: transform 80ms ease-out; }
+.return #lamp, .return #beam { transition: transform 300ms cubic-bezier(.3, .1, .2, 1); }
+
+#tools { position: fixed; left: 50%; bottom: 3.5vh; transform: translateX(-50%); transition: opacity .3s; }
+#pill, #menu { background: #4a3719ee; border-radius: 22px; box-shadow: 0 2px 12px #0004; padding: 4px 10px; }
+#pill { display: flex; align-items: center; }
+#menu { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 8px; border-radius: 14px; display: grid; min-width: 210px; }
+#menu[hidden] { display: none; }
+#tools button { font: 16px/1 "Courier Prime", monospace; color: #f7ecd2; padding: 10px 13px; white-space: nowrap; }
+#tools button { background: none; border: 0; border-radius: 8px; cursor: pointer; }
+#tools button:hover { background: #fff2; }
+#tools button:focus-visible { outline: 2px solid var(--glow); }
+#pill button[aria-pressed=true] { background: #fff3; }
+#menu button { text-align: left; }
+#menu label { display: flex; align-items: center; gap: 14px; font-size: 16px; line-height: 1; color: #f7ecd2; padding: 8px 13px; }
+#menu input { flex: 1; width: 130px; margin: 0; accent-color: var(--glow); cursor: pointer; }
+#menu button[aria-pressed]::after { content: "off"; float: right; margin-left: 24px; opacity: .6; }
+#menu button[aria-pressed=true]::after { content: "on"; opacity: 1; }
+#status { font-size: 13px; color: #f7ecd2; opacity: .75; padding: 6px 13px 8px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.writing #tools { opacity: 0; pointer-events: none; }
+.writing, .writing #page { cursor: none; }
+#warning { position: fixed; z-index: 2; top: 0; left: 0; right: 0; padding: 10px; text-align: center; background: #8c2f22; color: #fff; cursor: pointer; }
+
+#print { display: none; }
+@media print {
+  @page { margin: 1in; }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  #window, #under, #shade, #beam, #bar, #lamp, #tools, #warning { display: none !important; }
+  #print { display: block; white-space: pre-wrap; overflow-wrap: break-word; font-size: 12pt; line-height: 1.5; color: #000; }
+}
+@media (prefers-reduced-motion: reduce) { .strike { display: none; } #paper, #backing, #lamp, #beam { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="under"><div id="backing"><div id="sheet"></div></div></div>
+<div id="window"><div id="paper">
+  <div id="page" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Paper" spellcheck="true" autocapitalize="off"></div>
+  <div id="gaps"></div>
+</div></div>
+<canvas id="shade"></canvas>
+<canvas id="beam"></canvas>
+<div id="bar"></div>
+<div id="lamp"><i></i></div>
+<div id="tools">
+  <div id="menu" hidden>
+    <div id="status"></div>
+    <button id="new">New</button>
+    <button id="open" title="Ctrl+O">Open</button>
+    <button id="save" title="Ctrl+S">Save</button>
+    <button id="saveas" title="Ctrl+Shift+S">Save as</button>
+    <button id="printer" title="Ctrl+P">Print / PDF</button>
+    <button id="full">Full screen</button>
+    <label title="Double-click to go back to the default">Light <input id="light" type="range" min="-100" max="100" step="5" value="0"></label>
+    <label title="All the way left is silent">Sound <input id="sound" type="range" min="0" max="100" step="5"></label>
+  </div>
+  <div id="pill">
+    <button id="spelling" title="Underline misspelled words; right-click one for suggestions">Spelling</button>
+    <button id="more" title="Menu" aria-label="Menu" aria-expanded="false">&#8943;</button>
+  </div>
+</div>
+<div id="warning" role="alert" hidden></div>
+<div id="print"></div>
+<input id="file" type="file" accept=".docx,.txt" hidden>
+
+<script>
+const $ = id => document.getElementById(id);
+const page = $('page'), paper = $('paper'), root = document.documentElement;
+const BELL_AT = 0.89;   // fraction of the line
+
+/* ---------- Document model: paragraphs, each a list of {t, b, i, u} runs ---------- */
+function toModel() {
+  const paragraphs = [];
+  let runs = null;
+  const add = (t, style) => {
+    runs ??= [];
+    const last = runs.at(-1);
+    if (last && last.b === style.b && last.i === style.i && last.u === style.u) last.t += t;
+    else if (t) runs.push({ t, ...style });
+  };
+  const end = () => { if (runs) paragraphs.push(runs); runs = null; };
+  const walk = (node, style) => {
+    if (node.nodeType === 3) return add(node.data.replace(/\u00a0/g, ' '), style);
+    if (node.nodeType !== 1) return;
+    if (node.tagName === 'BR') {
+      // A <br> closing a block only holds it open; it is not a line break.
+      const last = !node.nextSibling && /^(P|DIV)$/.test(node.parentNode.tagName);
+      return add(last ? '' : '\n', style);
+    }
+    const css = node.style, block = /^(P|DIV)$/.test(node.tagName);
+    if (block) end();
+    const inner = {
+      b: css.fontWeight ? /bold|[6-9]00/.test(css.fontWeight) : style.b || /^(B|STRONG)$/.test(node.tagName),
+      i: css.fontStyle ? css.fontStyle === 'italic' : style.i || /^(I|EM)$/.test(node.tagName),
+      u: style.u || node.tagName === 'U' || css.textDecorationLine.includes('underline'),
+    };
+    if (block) runs = [];
+    node.childNodes.forEach(child => walk(child, inner));
+    if (block) end();
+  };
+  page.childNodes.forEach(node => walk(node, { b: false, i: false, u: false }));
+  end();
+  return paragraphs.length ? paragraphs : [[]];
+}
+function render(model) {
+  page.replaceChildren(...model.map(runs => {
+    const p = document.createElement('p');
+    for (const run of runs) {
+      let node = document.createTextNode(run.t);
+      for (const [key, tag] of [['u', 'u'], ['i', 'i'], ['b', 'b']]) if (run[key]) {
+        const wrap = document.createElement(tag); wrap.append(node); node = wrap;
+      }
+      p.append(node);
+    }
+    if (!runs.length || runs.at(-1).t.endsWith('\n')) p.append(document.createElement('br'));
+    return p;
+  }));
+}
+const fromText = text => text.replace(/^\ufeff/, '').split(/\r\n?|\n/).map(t => t ? [{ t, b: false, i: false, u: false }] : []);
+const toText = model => model.map(runs => runs.map(run => run.t).join('')).join('\n');
+const isEmpty = () => !page.textContent;
+
+/* ---------- Storage: the draft is always kept in the browser ---------- */
+const load = (key, fallback) => { try { return localStorage.getItem('typewriter.' + key) ?? fallback; } catch { return fallback; } };
+function store(key, value) {
+  try { localStorage.setItem('typewriter.' + key, value); }
+  catch { warn('Autosave is not working. Press Ctrl+S to save your writing to a file.'); }
+}
+function warn(message) { $('warning').textContent = message; $('warning').hidden = false; }
+$('warning').onclick = () => { $('warning').hidden = true; };
+
+let volume = Number(load('volume', load('sound', '1') === '0' ? '0' : '60'));   // 0 to 100
+const settings = { spelling: load('spelling', '1') === '1' };
+let dirty = load('dirty', '0') === '1';   // changed since last saved to a file
+let target = null;   // the file being written: { name, stamp } plus a path (Windows app) or a handle (browser)
+let fileName = load('name', 'untitled.docx');
+let storeTimer = 0;
+function storeDraft() {
+  clearTimeout(storeTimer); storeTimer = 0;
+  const model = toModel();
+  store('doc', JSON.stringify(model)); store('dirty', dirty ? '1' : '0'); store('name', fileName);
+}
+function draftChanged() { dirty = true; scheduleAutosave(); if (!storeTimer) storeTimer = setTimeout(storeDraft, 400); }
+addEventListener('pagehide', () => { if (storeTimer) storeDraft(); });
+
+/* ---------- The line being written sits on the bar; the lamp follows the caret ---------- */
+let y = 0, lastTop = 0;
+const barY = () => $('bar').offsetTop;
+function place() {
+  paper.style.transform = $('backing').style.transform = `translateY(${y}px)`;
+  $('backing').style.height = page.offsetHeight + 'px';
+}
+
+function caretPosition() {
+  const selection = getSelection(), frame = paper.getBoundingClientRect();
+  if (!selection.rangeCount || !page.contains(selection.focusNode)) return null;
+  const range = document.createRange();
+  let node = selection.focusNode, offset = selection.focusOffset;
+  // Between elements there is nothing to measure; step into the text just before.
+  while (node.nodeType === 1 && offset > 0 && node.childNodes[offset - 1].nodeName !== 'BR') {
+    node = node.childNodes[offset - 1];
+    offset = node.nodeType === 3 ? node.length : node.childNodes.length;
+  }
+  range.setStart(node, offset);
+  let rect = [...range.getClientRects()].at(-1);
+  const lineHeight = parseFloat(getComputedStyle(page).lineHeight);
+  if (!rect) {   // empty line: no text to measure
+    const br = node.nodeType === 1 && (node.childNodes[offset] || node.lastChild);
+    if (br && br.tagName === 'BR') rect = br.getBoundingClientRect();
+    else { if (node.nodeType === 3) node = node.parentNode; rect = node.getBoundingClientRect(); }
+    if (!rect.height) return null;
+    if (rect.height > lineHeight) rect = { left: rect.left, top: rect.top, height: lineHeight };
+  }
+  const middle = rect.top + rect.height / 2 - frame.top;
+  const left = page.offsetLeft;
+  return { left: Math.min(Math.max(rect.left - frame.left, left), left + page.offsetWidth), top: middle - lineHeight / 2, bottom: middle + lineHeight / 2 };
+}
+function follow() {
+  const caret = caretPosition();
+  if (!caret) return null;
+  root.classList.toggle('return', Math.abs(caret.top - lastTop) > 4);
+  lastTop = caret.top;
+  y = Math.round(barY() - 6 - caret.bottom);
+  place();
+  $('lamp').style.transform = $('beam').style.transform = `translateX(${Math.round(caret.left)}px)`;
+  return caret;
+}
+function caretToEnd() {
+  page.focus({ preventScroll: true });
+  const selection = getSelection();
+  let node = page.lastElementChild;
+  while (node.lastChild && node.lastChild.nodeName !== 'BR') node = node.lastChild;
+  selection.collapse(node, node.nodeType === 3 ? node.length : 0);
+}
+
+/* ---------- Light: worked out once per window size, then only moved ---------- */
+function paint(canvas, width, height, shade) {
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d'), image = context.createImageData(width, height);
+  shade(image.data);
+  context.putImageData(image, 0, 0);
+}
+let lightMap, lightLevel = Number(load('light', '0')) || 0;   // -100 to 100; 0 is the default
+function expose() {
+  const { width, height, lamp, room } = lightMap, level = 2 ** (lightLevel / 75);
+  paint($('beam'), width, height, data => {
+    for (let row = 0, i = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, i++, at += 4) {
+      const grain = (Math.random() - 0.5) * 2.5;   // dither, so the falloff shows no bands
+      // Room light plus lamp light, compressed the way film and eyes do. Red saturates first: the hot spot turns pale.
+      data[at] = 255 * (1 - Math.exp(-level * (0.94 * room[row] + lamp[i] * 1.75))) + grain;
+      data[at + 1] = 255 * (1 - Math.exp(-level * (0.64 * room[row] + lamp[i] * 1.45))) + grain;
+      data[at + 2] = 255 * (1 - Math.exp(-level * (0.315 * room[row] + lamp[i] * 0.66))) + grain;
+      data[at + 3] = 255;
+    }
+  });
+}
+function paintLight() {
+  const scale = Math.max(2, innerWidth / 800), width = Math.round(innerWidth * 2 / scale), height = Math.round(innerHeight / scale);
+  const lampY = barY(), reach = innerHeight * 0.34;
+  lightMap = { width, height, lamp: new Float32Array(width * height), room: new Float32Array(height) };
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
+    const px = (column + 0.5) * scale - innerWidth, up = lampY - (row + 0.5) * scale;
+    let light = 0;
+    for (const side of [-1, 1]) {   // two bulbs, turned slightly outward
+      const dx = px - side * 11, distance = Math.hypot(dx, up + 5);
+      const angle = Math.abs(Math.atan2(dx, up + 5) - side * 0.09);
+      const cone = 0.8 * Math.exp(-((angle / 0.42) ** 2.3)) + 0.2 * Math.exp(-((angle / 0.95) ** 2));
+      light += 1.15 * cone / (1 + (distance / reach) ** 2) * Math.exp(-((distance / (reach * 1.6)) ** 2));   // fades with distance, gone before the top
+    }
+    // The bar blocks the beam; only a little light spills under it.
+    if (up < 0) light = 0.3 * Math.exp(-Math.hypot(px, up * 1.6) / 70);
+    lightMap.lamp[at] = light;
+    // The bar's own shadow, deepest right beneath it.
+    lightMap.room[row] = up < 0 ? 1 - 0.42 * Math.exp(up / 38) : 1;
+  }
+  expose();
+  // Shade gathers at the edges; steep, so the text column itself stays readable.
+  const w = Math.ceil(innerWidth / 3), h = Math.ceil(innerHeight / 3);
+  paint($('shade'), w, h, data => {
+    for (let cy = 0, at = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++, at += 4) {
+      const out = Math.abs(cx / w * 2 - 1) ** 4.5 + Math.abs(cy / h * 2 - 1) ** 3.5;
+      data[at] = data[at + 1] = data[at + 2] = 255 * (1 - 0.82 * (1 - Math.exp(-out * 1.15))) + (Math.random() - 0.5) * 2.5;
+      data[at + 3] = 255;
+    }
+  });
+}
+
+/* ---------- Paper and ink share one grain: a seamless tile that travels with the page ---------- */
+function paintPaper() {
+  const size = 640, detail = devicePixelRatio > 1.25 ? 2 : 1, n = size * detail;
+  const field = cells => {   // smooth random field that wraps at the tile's edges
+    const values = Float32Array.from({ length: cells * cells }, () => Math.random() - 0.5);
+    return (cx, cy) => {
+      const gx = cx / n * cells, gy = cy / n * cells, x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0;
+      const x1 = (x0 + 1) % cells, top = y0 * cells, low = (y0 + 1) % cells * cells;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      return (values[top + x0] * (1 - sx) + values[top + x1] * sx) * (1 - sy) + (values[low + x0] * (1 - sx) + values[low + x1] * sx) * sy;
+    };
+  };
+  const fibre = field(213), fine = field(420), mottle = field(8), strike = field(46), tooth = new Float32Array(n * n);
+  for (let cy = 0, i = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++, i++) tooth[i] = fibre(cx, cy) * 1.1 + fine(cx, cy) * 0.6;
+  const draw = (element, alpha) => {
+    const canvas = document.createElement('canvas');
+    paint(canvas, n, n, data => {
+      for (let cy = 0, i = 0, at = 0; cy < n; cy++) for (let cx = 0; cx < n; cx++, i++, at += 4) {
+        const level = 1 + (tooth[i] - tooth[(i + n * detail) % (n * n)]) * 0.075 + mottle(cx, cy) * 0.025;   // lit from below
+        data[at] = 247 * level; data[at + 1] = 233 * level; data[at + 2] = 204 * level;
+        data[at + 3] = 255 * alpha(tooth[i], cx, cy);
+      }
+    });
+    canvas.toBlob(blob => { element.style.backgroundImage = `url(${URL.createObjectURL(blob)})`; });
+  };
+  draw($('sheet'), () => 1);
+  // Bare paper over the ink: in the dips of the grain, more so where a key struck lightly. Invisible on blank paper.
+  draw($('gaps'), (height, cx, cy) => {
+    const light = Math.max(0, strike(cx, cy) + 0.08);
+    return Math.min(0.5, Math.max(0, -height - 0.14 + light * 0.4) * 1.25 + light * 0.22);
+  });
+}
+
+/* ---------- Sound: each part of the machine is modelled as the ringing of a struck object ---------- */
+let audio, output, sounds;
+function record(seconds, parts) {   // parts start at `at` seconds; rings are [frequency, decay in seconds, loudness]
+  const rate = audio.sampleRate, buffer = audio.createBuffer(1, Math.ceil(seconds * rate), rate), data = buffer.getChannelData(0);
+  for (const { at = 0, rings = [], hiss = 0, fade = 0.004, soft = 0, swell = 0 } of parts) {
+    const start = Math.round(at * rate), phases = rings.map(() => Math.random() * 0.6);
+    let low = 0;
+    for (let i = start; i < data.length; i++) {
+      const t = (i - start) / rate;
+      rings.forEach(([frequency, decay, loud], k) => { if (t < decay * 9) data[i] += loud * Math.exp(-t / decay) * Math.sin(2 * Math.PI * frequency * t + phases[k]); });
+      if (hiss && t < swell + fade * 9) {
+        low += (Math.random() * 2 - 1 - low) * (1 - soft);
+        data[i] += hiss * low * (t < swell ? Math.sin(Math.PI / 2 * t / swell) : Math.exp(-(t - swell) / fade));
+      }
+    }
+  }
+  const tail = Math.min(data.length, Math.round(0.01 * rate));
+  for (let i = 0; i < tail; i++) data[data.length - 1 - i] *= i / tail;
+  return buffer;
+}
+function makeSounds() {
+  const near = (value, spread) => value * (1 + (Math.random() * 2 - 1) * spread);
+  const key = () => {
+    const hit = near(0.013, 0.2), size = near(1, 0.07);
+    return record(0.22, [
+      { hiss: 0.07, fade: 0.002, rings: [[near(950, 0.1), 0.004, 0.05]] },                                 // lever leaves its rest
+      { at: hit, hiss: near(0.5, 0.2), fade: 0.0022 },                                                      // type meets paper
+      { at: hit, rings: [[1720 * size, 0.009, 0.16], [2680 * size, 0.007, 0.13], [4150 * size, 0.005, 0.09], [6100 * size, 0.003, 0.05]] },   // steel typebar
+      { at: hit, rings: [[near(128, 0.06), 0.022, 0.4], [near(245, 0.06), 0.016, 0.28], [near(470, 0.06), 0.009, 0.18]], hiss: 0.25, soft: 0.85, fade: 0.012 },   // rubber platen
+      { at: hit + near(0.062, 0.15), hiss: 0.06, fade: 0.003, rings: [[near(1300, 0.1), 0.006, 0.05]] },    // bar falls back
+    ]);
+  };
+  const space = () => record(0.2, [
+    { rings: [[near(105, 0.06), 0.026, 0.36], [near(190, 0.06), 0.018, 0.24]], hiss: 0.3, soft: 0.9, fade: 0.014 },
+    { at: 0.016, hiss: 0.12, fade: 0.002, rings: [[near(2100, 0.05), 0.005, 0.07]] },
+  ]);
+  const carriage = () => {
+    const parts = [], clicks = 15;
+    for (let i = 0; i < clicks; i++) parts.push({ at: 0.02 + 0.27 * (i / clicks) ** 0.85, hiss: near(0.1, 0.3), fade: 0.0016, rings: [[near(2400, 0.08), 0.004, 0.05]] });   // ratchet
+    parts.push({ at: 0.01, hiss: 0.2, soft: 0.8, swell: 0.2, fade: 0.03 });                                 // rails
+    parts.push({ at: 0.31, hiss: 0.4, soft: 0.6, fade: 0.006, rings: [[92, 0.045, 0.42], [178, 0.03, 0.3], [1240, 0.012, 0.09], [2150, 0.009, 0.06]] });   // end stop
+    return record(0.75, parts);
+  };
+  const bell = record(1.8, [{ hiss: 0.08, fade: 0.001, rings: [[2217, 0.42, 0.16], [2226, 0.38, 0.08], [4720, 0.16, 0.06], [7950, 0.06, 0.035], [1190, 0.09, 0.03]] }]);
+  const many = make => Array.from({ length: 8 }, make);
+  sounds = { key: many(key), space: many(space), return: [carriage(), carriage(), carriage()], bell: [bell] };
+}
+function startAudio() {
+  audio = new AudioContext();
+  makeSounds();
+  output = audio.createGain();
+  const room = audio.createConvolver(), wet = audio.createGain();   // a small furnished room
+  const echo = audio.createBuffer(2, Math.round(audio.sampleRate * 0.28), audio.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = echo.getChannelData(c);
+    for (let i = 0, low = 0; i < data.length; i++) { low += (Math.random() * 2 - 1 - low) * 0.45; data[i] = low * Math.exp(-i / audio.sampleRate / 0.05); }
+  }
+  room.buffer = echo; wet.gain.value = 0.22;
+  output.connect(audio.destination); output.connect(room).connect(wet).connect(audio.destination);
+}
+let lastSound = -1;
+function play(kind, column = 0.5) {
+  if (!volume) return;
+  if (!audio) startAudio();
+  if (audio.state === 'suspended') audio.resume();
+  const choices = sounds[kind];
+  let pick = Math.floor(Math.random() * choices.length);
+  if (pick === lastSound) pick = (pick + 1) % choices.length;   // never the same recording twice running
+  lastSound = pick;
+  const source = audio.createBufferSource(), gain = audio.createGain(), pan = audio.createStereoPanner();
+  source.buffer = choices[pick];
+  source.playbackRate.value = kind === 'bell' ? 1 : 0.97 + Math.random() * 0.06;
+  gain.gain.value = (volume / 100) ** 1.6 * (kind === 'key' ? 0.5 + Math.random() * 0.17 : 0.8);
+  pan.pan.value = (column - 0.5) * 0.5;
+  source.connect(gain).connect(pan).connect(output);
+  source.start();
+}
+
+/* ---------- Typing ---------- */
+document.execCommand('defaultParagraphSeparator', false, 'p');
+document.execCommand('styleWithCSS', false, false);
+let lastColumn = 0;
+function strike(letter, caret) {
+  const { focusNode, focusOffset } = getSelection();
+  if (focusNode.nodeType !== 3 || focusOffset < letter.length) return;
+  const range = document.createRange();
+  range.setStart(focusNode, focusOffset - letter.length); range.setEnd(focusNode, focusOffset);
+  const mark = document.createElement('span');
+  mark.className = 'strike'; mark.textContent = letter; mark.setAttribute('aria-hidden', 'true');
+  mark.style.left = range.getBoundingClientRect().left + 'px'; mark.style.top = caret.top + 'px';
+  mark.onanimationend = () => mark.remove();
+  $('gaps').before(mark);
+}
+const insert = text => document.execCommand('insertText', false, text);
+
+page.addEventListener('keydown', event => {
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+  if (event.key === 'Tab' && plain && !event.shiftKey) { event.preventDefault(); insert('\t'); }
+  if (event.key === 'Escape') { showMenu(false); root.classList.remove('writing'); }
+});
+page.addEventListener('beforeinput', event => {
+  if (event.inputType.startsWith('format')) event.preventDefault();   // plain typing only: no bold or italic
+});
+page.addEventListener('paste', event => {
+  event.preventDefault();
+  insert(event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'));
+});
+page.addEventListener('dragstart', event => event.preventDefault());
+page.addEventListener('drop', event => event.preventDefault());
+page.addEventListener('input', event => {
+  const type = event.inputType || '';
+  if (!page.firstElementChild) {   // everything was deleted: keep one paragraph to type in
+    render(fromText(page.textContent)); caretToEnd();
+  }
+  draftChanged();
+  root.classList.add('writing'); showMenu(false);
+  const previousTop = lastTop, caret = follow();
+  if (!caret) return;
+  const column = (caret.left - page.offsetLeft) / page.offsetWidth, newLine = caret.top > previousTop + 4;
+  if (newLine && type.startsWith('insert')) play('return');
+  else play(event.data === ' ' || type.startsWith('delete') ? 'space' : 'key', column);
+  if (newLine || type !== 'insertText') document.querySelectorAll('.strike').forEach(old => old.remove());
+  else if (event.data?.trim()) strike(event.data, caret);
+  if (type === 'insertText' && !newLine && lastColumn < BELL_AT && column >= BELL_AT) play('bell', 0.9);
+  lastColumn = column;
+});
+page.addEventListener('keyup', event => { if (/^(Arrow|Home|End|Page)/.test(event.key)) follow(); });
+page.addEventListener('mouseup', event => {
+  if (event.button) return;   // leave the page still under a right-click spelling menu
+  showMenu(false); setTimeout(follow); });
+$('window').addEventListener('mousedown', event => {
+  if (!page.contains(event.target)) { event.preventDefault(); showMenu(false); page.focus({ preventScroll: true }); }
+});
+addEventListener('wheel', event => {
+  if (event.ctrlKey) return;
+  const step = event.deltaY * (event.deltaMode === 1 ? 34 : 1);
+  y = Math.min(barY() - 60, Math.max(barY() - page.offsetHeight, y - step));
+  root.classList.remove('writing');
+  place();
+}, { passive: true });
+let resizeTimer;
+addEventListener('resize', () => { follow(); clearTimeout(resizeTimer); resizeTimer = setTimeout(paintLight, 120); });
+// The page is moved by transform only; undo any scrolling the browser attempts.
+for (const target of [window, $('window')]) target.addEventListener('scroll', () => { target.scrollTo(0, 0); });
+addEventListener('mousemove', event => { if (event.movementX || event.movementY) root.classList.remove('writing'); });
+
+$('tools').addEventListener('mousedown', event => { if (event.target.type !== 'range') event.preventDefault(); });   // keep the caret in the page
+
+/* ---------- Word files. A .docx is a zip of XML; only paragraphs, line breaks, tabs and B/I/U are kept ---------- */
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', MARK = '<!--typewriter-->';
+const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const escapeXml = t => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function crc32(bytes) {
+  let crc = -1;
+  for (const byte of bytes) { crc ^= byte; for (let k = 0; k < 8; k++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); }
+  return ~crc >>> 0;
+}
+function zip(files) {
+  const encoder = new TextEncoder(), parts = [], directory = [];
+  let offset = 0, directorySize = 0;
+  const header = (signature, fields) => {   // fields: [value, size in bytes]
+    const all = [[signature, 4], ...fields], view = new DataView(new ArrayBuffer(all.reduce((n, f) => n + f[1], 0)));
+    let at = 0;
+    for (const [value, size] of all) { size === 4 ? view.setUint32(at, value, true) : view.setUint16(at, value, true); at += size; }
+    return new Uint8Array(view.buffer);
+  };
+  for (const [name, content] of Object.entries(files)) {
+    const path = encoder.encode(name), data = encoder.encode(content);
+    const common = [[20, 2], [0x800, 2], [0, 2], [0, 2], [0x21, 2], [crc32(data), 4], [data.length, 4], [data.length, 4], [path.length, 2], [0, 2]];
+    const local = header(0x04034b50, common);
+    const entry = header(0x02014b50, [[20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]]);
+    parts.push(local, path, data); directory.push(entry, path);
+    offset += local.length + path.length + data.length; directorySize += entry.length + path.length;
+  }
+  const count = Object.keys(files).length;
+  return new Blob([...parts, ...directory, header(0x06054b50, [[0, 2], [0, 2], [count, 2], [count, 2], [directorySize, 4], [offset, 4], [0, 2]])],
+    { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+async function unzip(buffer, wanted) {
+  const view = new DataView(buffer), decoder = new TextDecoder();
+  let end = buffer.byteLength - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('this is not a Word .docx file');
+  let at = view.getUint32(end + 16, true);
+  for (let n = view.getUint16(end + 10, true); n > 0; n--) {
+    const nameLength = view.getUint16(at + 28, true);
+    if (decoder.decode(new Uint8Array(buffer, at + 46, nameLength)) === wanted) {
+      const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), local = view.getUint32(at + 42, true);
+      const data = new Uint8Array(buffer, local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true), size);
+      if (method === 0) return decoder.decode(data);
+      return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  throw new Error('no text was found in it');
+}
+function toDocx(model) {
+  const body = model.map(runs => '<w:p>' + runs.map(run => {
+    const style = (run.b ? '<w:b/>' : '') + (run.i ? '<w:i/>' : '') + (run.u ? '<w:u w:val="single"/>' : '');
+    const text = run.t.split(/([\n\t])/).map(t => t === '\n' ? '<w:br/>' : t === '\t' ? '<w:tab/>' : t && `<w:t xml:space="preserve">${escapeXml(t)}</w:t>`).join('');
+    return `<w:r>${style && `<w:rPr>${style}</w:rPr>`}${text}</w:r>`;
+  }).join('') + '</w:p>').join('');
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  return zip({
+    '[Content_Types].xml': `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${type}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${type}styles+xml"/></Types>`,
+    '_rels/.rels': `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
+    'word/_rels/document.xml.rels': `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
+    'word/styles.xml': `${XML}<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="180" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`,
+    'word/document.xml': `${XML}<w:document xmlns:w="${W}">${MARK}<w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+  });
+}
+async function fromDocx(buffer) {
+  const source = await unzip(buffer, 'word/document.xml');
+  const xml = new DOMParser().parseFromString(source, 'application/xml');
+  const model = [...xml.getElementsByTagNameNS(W, 'p')].map(p => {
+    const runs = [];
+    for (const r of p.getElementsByTagNameNS(W, 'r')) {
+      const props = [...r.children].find(child => child.localName === 'rPr');
+      const on = name => {
+        const mark = props && [...props.children].find(child => child.localName === name);
+        return !!mark && !/^(0|false|none|off)$/.test(mark.getAttributeNS(W, 'val') || '');
+      };
+      const t = [...r.children].map(c => c.localName === 't' ? c.textContent : c.localName === 'tab' ? '\t' : c.localName === 'br' || c.localName === 'cr' ? '\n' : '').join('');
+      if (t) runs.push({ t, b: on('b'), i: on('i'), u: on('u') });
+    }
+    return runs;
+  });
+  return { model: model.length ? model : [[]], ours: source.includes(MARK) };
+}
+
+/* ---------- Files. In the Windows app a small host program reads and writes them; in a browser, the browser does ---------- */
+const DOCX = { description: 'Word document', accept: { 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'] } };
+const TXT = { description: 'Plain text', accept: { 'text/plain': ['.txt'] } };
+const isText = name => !/\.docx$/i.test(name);
+const problem = (name, message) => Object.assign(new Error(message), { name });
+const host = window.chrome?.webview, waiting = new Map();
+let calls = 0;
+function ask(op, details = {}) {
+  return new Promise((resolve, reject) => {
+    waiting.set(++calls, { resolve, reject });
+    host.postMessage(JSON.stringify({ id: calls, op, ...details }));
+  });
+}
+host?.addEventListener('message', event => {
+  const { id, error, message, event: name, ...result } = event.data;
+  if (name === 'closing') return finish();
+  const call = waiting.get(id); waiting.delete(id);
+  if (error) call?.reject(problem(error, message)); else call?.resolve(result);
+});
+const toBase64 = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1)); reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+const fromBase64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
+
+async function pickSave(name) {   // null if cancelled
+  if (host) { const { path, name: chosen } = await ask('pickSave', { name }); return path ? { path, name: chosen, stamp: null } : null; }
+  try {
+    const handle = await showSaveFilePicker({ suggestedName: name, types: isText(name) ? [TXT, DOCX] : [DOCX, TXT] });
+    return { handle, name: handle.name, stamp: null };
+  } catch (error) { if (error.name === 'AbortError') return null; throw error; }
+}
+async function writeFile(file, blob) {   // refuses if the file changed since this app last touched it
+  if (host) { file.stamp = (await ask('write', { path: file.path, stamp: file.stamp, data: await toBase64(blob) })).stamp; return; }
+  if (file.stamp !== null && (await file.handle.getFile()).lastModified !== file.stamp) throw problem('Changed', 'it was changed by another program');
+  const stream = await file.handle.createWritable();
+  await stream.write(blob); await stream.close();
+  file.stamp = (await file.handle.getFile()).lastModified;
+}
+
+function status(text) {
+  $('status').textContent = target ? `${target.name} · ${text ?? (dirty ? 'saving…' : 'saved')}` : dirty && !isEmpty() ? 'Not in a file yet' : 'New page';
+}
+function setTarget(file) {
+  target = file;
+  if (file) fileName = file.name;
+  store('target', JSON.stringify(host && file ? file : null));   // a browser cannot reopen a file by itself
+  status();
+}
+function setDocument(model, name, file) {
+  clearTimeout(autosaveTimer); autosaveTimer = 0;
+  render(model); fileName = name; dirty = false; setTarget(file);
+  storeDraft(); caretToEnd(); follow();
+}
+
+let writing = Promise.resolve(), autosaveTimer = 0, unsavedSince = 0, saveFailed = false;
+function write() {   // one at a time, always the newest text
+  const run = writing.then(async () => {
+    const file = target;
+    if (!file) return;
+    const model = toModel(), before = JSON.stringify(model);
+    await writeFile(file, isText(file.name) ? new Blob([toText(model)], { type: 'text/plain' }) : toDocx(model));
+    if (target !== file) return;
+    if (saveFailed) { saveFailed = false; $('warning').hidden = true; }
+    dirty = JSON.stringify(toModel()) !== before; unsavedSince = 0;
+    setTarget(file); storeDraft();
+    if (dirty) scheduleAutosave();
+  });
+  writing = run.catch(() => {});
+  return run;
+}
+function writeFailed(error) {
+  if (error.name === 'Changed' || error.name === 'NotFoundError') {
+    warn(`${target?.name ?? 'The file'} was changed, moved or deleted by another program, so it was left alone. Your writing is safe here: press Ctrl+S to save it as a new file.`);
+    setTarget(null);
+  } else { saveFailed = true; warn('Could not save the file: ' + error.message + ' Your writing is still kept here, and saving will be tried again.'); status('not saved'); }
+}
+// Once the page has a file, it is kept up to date: after a pause in typing, or every ten seconds without one.
+function scheduleAutosave() {
+  status();
+  if (!target) return;
+  unsavedSince ||= Date.now();
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(async () => {
+    autosaveTimer = 0;
+    try {
+      if (!host && await target?.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') return status('press Ctrl+S to save');
+      await write();
+    } catch (error) { writeFailed(error); }
+  }, Math.max(0, Math.min(1500, unsavedSince + 10000 - Date.now())));
+}
+
+async function save(asNew) {
+  try {
+    if (!host && !window.showSaveFilePicker) {   // browsers without file access: download a copy
+      const model = toModel();
+      fileName = fileName.replace(/\.[^.]*$/, '') + '.docx';
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(toDocx(model));
+      link.download = fileName; link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      dirty = JSON.stringify(toModel()) !== JSON.stringify(model); storeDraft(); status();
+    } else {
+      const file = !asNew && target || await pickSave(fileName);
+      if (!file) return;
+      if (file !== target) {
+        if (isText(file.name) && toModel().flat().some(run => run.b || run.i || run.u) && !confirm('A text file cannot keep bold, italic or underline. Save without them?')) return;
+        await writing;
+        setTarget(file);
+      }
+      await write();
+      $('warning').hidden = true;
+    }
+    $('save').textContent = 'Saved'; setTimeout(() => $('save').textContent = 'Save', 1500);
+  } catch (error) { writeFailed(error); }
+  finally { page.focus({ preventScroll: true }); }
+}
+function decodeText(buffer) {
+  const [a, b] = new Uint8Array(buffer);
+  if (a === 0xff && b === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
+  if (a === 0xfe && b === 0xff) return new TextDecoder('utf-16be').decode(buffer);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { return new TextDecoder('windows-1252').decode(buffer); }
+}
+async function openFile(name, buffer, file) {
+  if (isText(name)) return setDocument(fromText(decodeText(buffer)), name, file);
+  const { model, ours } = await fromDocx(buffer);
+  // Other Word files may hold pictures, tables or styles this app drops, so never save over them.
+  setDocument(model, ours ? name : name.replace(/\.docx$/i, ' (typewriter).docx'), ours ? file : null);
+  if (!ours) warn('Opened the text only. Saving makes a new file, so your original Word document stays as it is.');
+}
+async function okToReplace() {
+  if (dirty && target) try { await write(); } catch (error) { writeFailed(error); }
+  return !dirty || isEmpty() || confirm('This page has not been saved to a file. Discard it?');
+}
+async function open() {
+  if (!await okToReplace()) return;
+  try {
+    if (host) {
+      const { path, name, stamp, data } = await ask('pickOpen');
+      if (path) await openFile(name, fromBase64(data), { path, name, stamp });
+    } else if (window.showOpenFilePicker) {
+      const [handle] = await showOpenFilePicker({ types: [{ description: 'Word or text', accept: { ...DOCX.accept, ...TXT.accept } }] });
+      const file = await handle.getFile();
+      await openFile(file.name, await file.arrayBuffer(), { handle, name: file.name, stamp: file.lastModified });
+    } else $('file').click();
+  } catch (error) { if (error.name !== 'AbortError') warn('Could not open the file: ' + error.message); }
+}
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  try { if (file) await openFile(file.name, await file.arrayBuffer(), null); } catch (error) { warn('Could not open the file: ' + error.message); }
+  $('file').value = '';
+};
+async function finish() {   // the Windows app is closing
+  storeDraft();
+  if (dirty && target) try { await write(); } catch {}   // the draft is kept either way
+  storeDraft();
+  host.postMessage(JSON.stringify({ id: 0, op: 'quit' }));
+}
+async function resume() {   // pick the file up again where the last session left it
+  let last = null;
+  try { last = JSON.parse(load('target', 'null')); } catch {}
+  if (!host || !last) return status();
+  target = last;
+  try {
+    const { stamp } = await ask('stat', { path: last.path });
+    if (stamp !== last.stamp) throw problem('Changed', '');
+    if (dirty) scheduleAutosave(); else status();
+  } catch (error) { writeFailed(error); }
+}
+$('new').onclick = async () => { if (await okToReplace()) setDocument([[]], 'untitled.docx', null); };
+$('open').onclick = open;
+$('save').onclick = () => save(false);
+$('saveas').onclick = () => save(true);
+$('printer').onclick = () => print();
+addEventListener('beforeprint', () => { $('print').innerHTML = page.innerHTML; });
+addEventListener('afterprint', () => { $('print').replaceChildren(); });
+addEventListener('keydown', event => {
+  if (event.key === 'F11' && host) { event.preventDefault(); $('full').click(); }
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (key === 's') { event.preventDefault(); if (!event.repeat) save(event.shiftKey); }
+  if (event.shiftKey) return;
+  if (key === 'o') { event.preventDefault(); open(); }
+  if (key === 'p') { event.preventDefault(); print(); }
+});
+
+/* ---------- Menu and settings ---------- */
+function showMenu(show) { $('menu').hidden = !show; $('more').setAttribute('aria-expanded', show); }
+$('more').onclick = () => showMenu($('menu').hidden);
+function applySettings() {
+  page.spellcheck = settings.spelling;
+  for (const key in settings) $(key).setAttribute('aria-pressed', settings[key]);
+}
+for (const key in settings) $(key).onclick = () => { settings[key] = !settings[key]; store(key, settings[key] ? '1' : '0'); applySettings(); };
+$('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); };
+
+let exposing = 0;
+function setLight(value) {
+  lightLevel = Math.abs(value) <= 5 ? 0 : value;   // settles on the default near the middle
+  store('light', lightLevel);
+  if (!exposing) exposing = requestAnimationFrame(() => { exposing = 0; expose(); });
+}
+$('light').value = lightLevel;
+$('light').oninput = () => setLight(Number($('light').value));
+$('light').ondblclick = () => { $('light').value = 0; setLight(0); };
+$('sound').value = volume;
+$('sound').oninput = () => { volume = Number($('sound').value); store('volume', volume); };
+$('sound').onchange = () => play('key');
+$('light').onpointerup = $('sound').onpointerup = () => page.focus({ preventScroll: true });
+
+applySettings(); paintLight(); paintPaper();
+let draft;
+try { draft = JSON.parse(load('doc', 'null')); } catch {}
+render(draft || fromText(load('draft', '')));   // "draft" is where the first version kept plain text
+storeDraft(); caretToEnd(); follow();
+document.fonts.ready.then(follow);
+resume();
+</script>
+</body>
+</html>
