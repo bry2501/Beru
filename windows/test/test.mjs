@@ -8,12 +8,17 @@ import assert from 'node:assert/strict';
 const [exe, out] = process.argv.slice(2).map(p => path.resolve(p));
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 const powershell = script => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
-const picture = name => powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${path.join(out, name)}')`);
+// Saves the screen, and prints a small copy into the log.
+function picture(name) {
+  const file = path.join(out, name);
+  const small = powershell(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${file}'); $s=New-Object Drawing.Bitmap $i,900,([int](900*$b.Height/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`);
+  console.log(`PICTURE ${name} ${small}`);
+}
 async function until(what, check) {
   let last;
   for (let i = 0; i < 100; i++) { try { const value = await check(); if (value) return value; last = null; } catch (error) { last = error; } await sleep(200); }
   picture('failure.png');
-  console.log(powershell("Get-Process Typewriter,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,MainWindowTitle | Out-String; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List Message | Out-String"));
+  console.log(powershell("Get-Process Typewriter,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,ProcessName,MainWindowTitle | Out-String; Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 1 -ExpandProperty CommandLine; Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -gt 9000 | Format-Table LocalAddress,LocalPort | Out-String"));
   throw new Error('timed out: ' + what, { cause: last });
 }
 async function start() {
@@ -26,6 +31,8 @@ async function start() {
   return { app, page, closed: new Promise(done => app.on('exit', done)) };
 }
 const close = async ({ app, closed }) => { execFileSync('taskkill', ['/PID', String(app.pid)]); assert(await Promise.race([closed.then(() => true), sleep(10000)]), 'closes'); };
+// Lets this test look inside the app's page.
+powershell("$k='HKCU:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item $k -Force | Out-Null; Set-ItemProperty $k 'Typewriter.exe' '--remote-debugging-port=9222'");
 const step = text => console.log('ok  ' + text);
 
 const file = path.join(out, 'My story.docx');
