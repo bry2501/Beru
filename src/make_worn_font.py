@@ -30,11 +30,11 @@ def moved(name, dx, dy, angle):
     return pen.glyph()
 
 for name in visible:
-    bent = rng.gauss(0, 0.004) * em, rng.gauss(0, 0.011) * em, rng.gauss(0, 0.55)
+    bent = rng.gauss(0, 0.004) * em, rng.gauss(0, 0.009) * em, rng.gauss(0, 0.3)
     for number in range(4):
-        dx, dy, angle = (b + rng.gauss(0, s) for b, s in zip(bent, (0.003 * em, 0.0045 * em, 0.25)))
+        dx, dy, angle = (b + rng.gauss(0, s) for b, s in zip(bent, (0.003 * em, 0.003 * em, 0.12)))
         target = name if number == 0 else f"{name}.s{number}"
-        glyph = moved(name, dx, max(-0.024 * em, min(0.024 * em, dy)), max(-1.3, min(1.3, angle)))
+        glyph = moved(name, dx, max(-0.024 * em, min(0.024 * em, dy)), max(-0.7, min(0.7, angle)))
         width = font["hmtx"][name][0]
         if number:
             order.append(target)

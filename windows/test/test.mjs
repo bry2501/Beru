@@ -76,6 +76,8 @@ keys(' and minimising');
 await until('types after minimising', () => text().includes('sync and minimising'));
 picture('minimised.png'); drawn('minimised.png');
 step('ready to type after minimising');
+for (let i = 0; i < 4; i++) ctrl(String.fromCharCode(187));   // the plus key
+await sleep(800); picture('zoomed.png'); ctrl('0'); await sleep(500);
 ctrl('P'); await sleep(5000); picture('print.png'); keys('{ESC}'); await sleep(2000); picture('printed.png');
 writeFileSync(notes, 'From Notepad');
 const story = text();
