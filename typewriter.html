@@ -245,7 +245,7 @@ function paint(canvas, width, height, shade) {
 }
 function paintLight() {
   const scale = Math.max(2, innerWidth / 800), width = Math.round(innerWidth * 2 / scale), height = Math.round(innerHeight / scale);
-  const lampY = barY(), reach = innerHeight * 0.36;
+  const lampY = barY(), reach = innerHeight * 0.34;
   paint($('beam'), width, height, data => {
     for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at += 4) {
       const px = (column + 0.5) * scale - innerWidth, up = lampY - (row + 0.5) * scale;
@@ -253,8 +253,8 @@ function paintLight() {
       for (const side of [-1, 1]) {   // two bulbs, turned slightly outward
         const dx = px - side * 11, distance = Math.hypot(dx, up + 5);
         const angle = Math.abs(Math.atan2(dx, up + 5) - side * 0.09);
-        const cone = 0.8 * Math.exp(-((angle / 0.43) ** 3)) + 0.2 * Math.exp(-((angle / 0.95) ** 2));
-        light += cone / (1 + (distance / reach) ** 2);   // fades with the square of distance
+        const cone = 0.8 * Math.exp(-((angle / 0.42) ** 2.3)) + 0.2 * Math.exp(-((angle / 0.95) ** 2));
+        light += 1.15 * cone / (1 + (distance / reach) ** 2) * Math.exp(-((distance / (reach * 1.6)) ** 2));   // fades with distance, gone before the top
       }
       // The bar blocks the beam; only a little light spills under it.
       if (up < 0) light = 0.3 * Math.exp(-Math.hypot(px, up * 1.6) / 70);
@@ -281,7 +281,8 @@ function paintLight() {
   for (let i = 0, cy = 0; cy <= h; cy++) for (let cx = 0; cx < w; cx++, i++) tooth[i] = fibre(cx, cy) * 1.2 + (Math.random() - 0.5) * 0.5;
   paint($('grain'), w, h, data => {
     for (let i = 0, at = 0, cy = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++, i++, at += 4) {
-      const edge = ((cx / w - 0.5) ** 2 + (cy / h - 0.5) ** 2) * 0.72;
+      // Steep towards the edges, so the text column itself stays readable.
+      const out = Math.abs(cx / w * 2 - 1) ** 4.5 + Math.abs(cy / h * 2 - 1) ** 3.5, edge = 0.82 * (1 - Math.exp(-out * 1.15));
       const level = (1 - edge) * (1 + (tooth[i] - tooth[i + w]) * 0.075 + mottle(cx, cy) * 0.035);
       data[at] = 247 * level; data[at + 1] = 233 * level; data[at + 2] = 204 * level; data[at + 3] = 255;
     }
